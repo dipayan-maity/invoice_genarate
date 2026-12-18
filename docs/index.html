@@ -279,7 +279,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
           const row = rows[r];
           const g = (idx, def = '') => (idx >= 0 && idx < row.length) ? row[idx].trim() : def;
           const pcode = g(map.ptype).toUpperCase();
-          const amt = parseMoney(g(map.amt)) || parseMoney(g(map.val));
+          const amt = parseMoney(g(map.val)) || parseMoney(g(map.amt));
           const qty = Math.max(1, parseInt(g(map.qty) || '1', 10) || 1);
           const uprice = parseMoney(g(map.uprice)) || (amt ? Math.round((amt / qty) * 100) / 100 : 0);
           const acct = g(map.acct);

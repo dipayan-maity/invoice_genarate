@@ -166,7 +166,7 @@ def _row_to_record(row: List[str], idx: int, source_name: str, col_map: dict[str
 
     amount_val = _parse_money(get("amount"))
     value_val = _parse_money(get("value"))
-    amount_paid = amount_val if amount_val > 0 else value_val
+    amount_paid = value_val if value_val > 0 else amount_val
 
     qty = _parse_int(get("quantity"), 1)
     unit_price = _parse_money(get("unit_price"))
