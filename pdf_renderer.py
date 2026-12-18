@@ -911,16 +911,23 @@ def _render_client_green(
     acct_display = record.masked_account or f"•••• {record.card_last4}"
     c.setFillColor(colors.HexColor("#111827"))
     c.setFont(fonts["sans_bold"], 9.0)
-    c.drawString(info_x, pm_bot + 36.5, f"{brand_line}  •  {acct_display}")
 
-    c.setFillColor(theme.text_muted)
-    c.setFont(fonts["sans"], 7.9)
-    c.drawString(
-        info_x,
-        pm_bot + 23.0,
-        f"Auth: {record.auth_number or '—'}  •  Entry: {record.entry_mode or '—'}  •  Source: {record.source_code or '—'}",
-    )
-    c.drawString(info_x, pm_bot + 10.5, f"Type: {record.transaction_type or '—'}")
+    has_gateway_meta = any((record.auth_number, record.entry_mode, record.source_code))
+    if has_gateway_meta:
+        c.drawString(info_x, pm_bot + 36.5, f"{brand_line}  •  {acct_display}")
+        c.setFillColor(theme.text_muted)
+        c.setFont(fonts["sans"], 7.9)
+        c.drawString(
+            info_x,
+            pm_bot + 23.0,
+            f"Auth: {record.auth_number or '—'}  •  Entry: {record.entry_mode or '—'}  •  Source: {record.source_code or '—'}",
+        )
+        c.drawString(info_x, pm_bot + 10.5, f"Type: {record.transaction_type or '—'}")
+    else:
+        c.drawString(info_x, pm_bot + 29.0, f"{brand_line}  •  {acct_display}")
+        c.setFillColor(theme.text_muted)
+        c.setFont(fonts["sans"], 8.2)
+        c.drawString(info_x, pm_bot + 15.0, "Authorized Card Payment")
 
     # Right card content: Secure Payment
     _draw_green_icon(c, "shield_check", sec_x + 14, pm_top - 34, theme.primary_dark, size=19.0)

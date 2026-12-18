@@ -879,11 +879,19 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
         drawCardBadge(doc, rec.paymentCode, mx + 14, pmY + 34, 54, 28);
       }
       const ix = ['VI', 'MC', 'AX', 'AMEX', 'DI', 'DS'].includes(rec.paymentCode) ? mx + 78 : mx + 14;
+      const brandLabel = rec.paymentCode ? `${rec.paymentBrand} (${rec.paymentCode})` : rec.paymentBrand;
+      const hasGatewayMeta = Boolean(rec.authNumber || rec.entryMode || rec.sourceCode);
       doc.setTextColor('#111827'); doc.setFontSize(8.8);
-      doc.text(`${rec.paymentBrand} (${rec.paymentCode})  •  ${rec.maskedAccount || '•••• ' + rec.cardLast4}`, ix, pmY + 39);
-      doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8);
-      doc.text(`Auth: ${rec.authNumber || '—'}  •  Entry: ${rec.entryMode || '—'}  •  Source: ${rec.sourceCode || '—'}`, ix, pmY + 52);
-      doc.text(`Type: ${rec.transactionType || '—'}`, ix, pmY + 64);
+      if (hasGatewayMeta) {
+        doc.text(`${brandLabel}  •  ${rec.maskedAccount || '•••• ' + rec.cardLast4}`, ix, pmY + 39);
+        doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8);
+        doc.text(`Auth: ${rec.authNumber || '—'}  •  Entry: ${rec.entryMode || '—'}  •  Source: ${rec.sourceCode || '—'}`, ix, pmY + 52);
+        doc.text(`Type: ${rec.transactionType || '—'}`, ix, pmY + 64);
+      } else {
+        doc.text(`${brandLabel}  •  ${rec.maskedAccount || '•••• ' + rec.cardLast4}`, ix, pmY + 45);
+        doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.1);
+        doc.text('Authorized Card Payment', ix, pmY + 59);
+      }
 
       drawIcon(doc, 'shield', secX + 14, pmY + 16, theme.primaryDark, 19);
       doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
