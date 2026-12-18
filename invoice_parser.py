@@ -610,3 +610,219 @@ def parse_plain_text(text: str, source_name: str = "pasted_text.txt") -> List[In
 
     return records
 
+
+def _clean_dash(val: str) -> str:
+    s = (val or "").strip()
+    return "" if s in ("—", "-", "--") else s
+
+
+def parse_invoice_page_text(text: str, idx: int = 1, source_name: str = "uploaded.pdf") -> Optional[InvoiceRecord]:
+    """Parse extracted text from a single Studio-generated invoice PDF page into an InvoiceRecord."""
+    lines = [" ".join(ln.split()).strip() for ln in (text or "").replace("\r\n", "\n").splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        return None
+
+    txn_id = ""
+    order_id = ""
+    date_raw = ""
+    pay_code = ""
+    pay_brand = "Card"
+    masked_acct = ""
+    auth_number = ""
+    entry_mode = ""
+    source_code = ""
+    transaction_type = "Card Order"
+
+    cust_name = ""
+    cust_email = ""
+    cust_tel = ""
+    cust_addr_raw = ""
+
+    merch_name = ""
+    dba_name = ""
+    merch_addr = ""
+    merch_email = ""
+    merch_tel = ""
+    merch_dom = ""
+
+    product = ""
+    qty = 1
+    unit_price = 0.0
+    amount_paid = 0.0
+
+    # Top strip labels: Transaction ID / Order ID / Date & Time / Payment Type
+    for i, ln in enumerate(lines):
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if ln == "Transaction ID" and not txn_id and nxt:
+            txn_id = nxt
+        elif ln == "Order ID" and not order_id and nxt:
+            order_id = nxt
+        elif ln == "Date & Time" and not date_raw and nxt:
+            date_raw = nxt
+        elif ln == "Payment Type" and nxt:
+            m_pt = re.match(r"^(.+?)\s*\(([A-Z]{2,4})\)$", nxt)
+            if m_pt:
+                pay_brand, pay_code = m_pt.group(1).strip(), m_pt.group(2).strip().upper()
+            else:
+                pay_brand = nxt
+
+    # Section slicing
+    def slice_between(start_hdr: str, end_hdrs: tuple[str, ...]) -> List[str]:
+        s_idx = next((i + 1 for i, l in enumerate(lines) if l == start_hdr), -1)
+        if s_idx < 0:
+            return []
+        e_idx = next((i for i in range(s_idx, len(lines)) if lines[i] in end_hdrs), len(lines))
+        return lines[s_idx:e_idx]
+
+    cust_sec = slice_between("Customer Information", ("Merchant Information", "Transaction Details"))
+    cur_k = ""
+    for ln in cust_sec:
+        if ln.startswith("Name:"):
+            cur_k = "name"; cust_name = _clean_dash(ln[5:])
+        elif ln.startswith("Email:"):
+            cur_k = "email"; cust_email = _clean_dash(ln[6:])
+        elif ln.startswith("Phone:"):
+            cur_k = "phone"; cust_tel = _clean_dash(ln[6:])
+        elif ln.startswith("Address:"):
+            cur_k = "addr"; cust_addr_raw = _clean_dash(ln[8:])
+        elif cur_k == "addr":
+            cust_addr_raw = (cust_addr_raw + " " + ln).strip() if cust_addr_raw else _clean_dash(ln)
+
+    merch_sec = slice_between("Merchant Information", ("Transaction Details", "Transaction Approved"))
+    cur_k = ""
+    for ln in merch_sec:
+        if ln.startswith("Merchant:"):
+            cur_k = "merch"; merch_name = _clean_dash(ln[9:])
+        elif ln.startswith("DBA:"):
+            cur_k = "dba"; dba_name = _clean_dash(ln[4:])
+        elif ln.startswith("Address:"):
+            cur_k = "addr"; merch_addr = _clean_dash(ln[8:])
+        elif ln.startswith("Email:"):
+            cur_k = "email"; merch_email = _clean_dash(ln[6:])
+        elif ln.startswith("Phone:"):
+            cur_k = "phone"; merch_tel = _clean_dash(ln[6:])
+        elif ln.startswith("Website:"):
+            cur_k = "web"; merch_dom = _clean_dash(ln[8:])
+        elif cur_k == "addr":
+            merch_addr = (merch_addr + " " + ln).strip() if merch_addr else _clean_dash(ln)
+
+    td_sec = slice_between("Transaction Details", ("Transaction Approved", "Payment Method"))
+    item_lines: List[str] = []
+    in_items = False
+    for ln in td_sec:
+        if ln.startswith("Product") and "Quantity" in ln and "Unit Price" in ln:
+            in_items = True
+            continue
+        if ln.startswith("Subtotal ") or ln.startswith("Total "):
+            in_items = False
+            m_tot = re.search(r"\$([0-9,]+\.\d{2})", ln)
+            if m_tot and ln.startswith("Total "):
+                amount_paid = _parse_money(m_tot.group(1))
+            elif m_tot and amount_paid <= 0:
+                amount_paid = _parse_money(m_tot.group(1))
+            continue
+        if in_items:
+            item_lines.append(ln)
+
+    if item_lines:
+        joined_item = " ".join(item_lines)
+        m_row = re.match(r"^(.*?)\s+(\d+)\s+\$([0-9,]+\.\d{2})\s+\$([0-9,]+\.\d{2})$", joined_item)
+        if m_row:
+            product = m_row.group(1).strip()
+            qty = max(1, int(m_row.group(2)))
+            unit_price = _parse_money(m_row.group(3))
+            if amount_paid <= 0:
+                amount_paid = _parse_money(m_row.group(4))
+        else:
+            product = joined_item
+
+    if amount_paid <= 0:
+        tv_idx = next((i + 1 for i, l in enumerate(lines) if l == "Transaction Value"), -1)
+        if 0 <= tv_idx < len(lines):
+            amount_paid = _parse_money(lines[tv_idx])
+
+    pm_sec = slice_between("Payment Method", ("Secure Payment", "Thank You"))
+    for ln in pm_sec:
+        if ln in ("VISA", "AMERICAN", "EXPRESS", "DISCOVER"):
+            continue
+        if "•" in ln and not ln.startswith("Auth:"):
+            parts = [p.strip() for p in ln.split("•")]
+            if parts:
+                m_pt = re.match(r"^(.+?)\s*\(([A-Z]{2,4})\)$", parts[0])
+                if m_pt:
+                    pay_brand = m_pt.group(1).strip()
+                    pay_code = m_pt.group(2).strip().upper()
+            if len(parts) >= 2:
+                masked_acct = parts[-1]
+        elif ln.startswith("Auth:"):
+            m_a = re.search(r"Auth:\s*([^•]+)", ln)
+            m_e = re.search(r"Entry:\s*([^•]+)", ln)
+            m_s = re.search(r"Source:\s*(.+)$", ln)
+            if m_a:
+                auth_number = _clean_dash(m_a.group(1))
+            if m_e:
+                entry_mode = _clean_dash(m_e.group(1))
+            if m_s:
+                source_code = _clean_dash(m_s.group(1))
+        elif ln.startswith("Type:"):
+            transaction_type = _clean_dash(ln[5:]) or "Card Order"
+
+    if not order_id and not txn_id and not cust_name and not product:
+        return None
+
+    date_fmt, time_fmt = _format_datetime(date_raw)
+    if unit_price <= 0 and amount_paid > 0:
+        unit_price = round(amount_paid / qty, 2)
+    cust_addr_lines = [cust_addr_raw] if cust_addr_raw else []
+    subtotal = round(qty * unit_price, 2)
+    diff = round(subtotal - amount_paid, 2)
+
+    return InvoiceRecord(
+        row_index=idx,
+        source_file=source_name,
+        masked_account=masked_acct,
+        card_last4=_extract_last4(masked_acct),
+        payment_code=pay_code,
+        payment_brand=CARD_BRANDS.get(pay_code, pay_brand or "Card"),
+        date_raw=date_raw,
+        date_formatted=date_fmt,
+        time_formatted=time_fmt,
+        transaction_type=transaction_type,
+        source_code=source_code,
+        auth_number=auth_number,
+        entry_mode=entry_mode,
+        transaction_id=txn_id,
+        order_id=order_id,
+        merchant_name=merch_name,
+        dba_name=dba_name or merch_name or "Merchant",
+        merchant_address=merch_addr,
+        merchant_email=merch_email,
+        merchant_tel=merch_tel,
+        merchant_domain=merch_dom,
+        customer_name=cust_name or "Customer",
+        customer_email=cust_email,
+        customer_tel=cust_tel,
+        customer_address_lines=cust_addr_lines,
+        product=product or "Order Item",
+        quantity=qty,
+        unit_price=unit_price,
+        subtotal=subtotal,
+        discount=diff if diff >= 0.01 else 0.0,
+        adjustment=abs(diff) if diff <= -0.01 else 0.0,
+        amount_paid=amount_paid,
+    )
+
+
+def parse_pdf_bytes(data: bytes, source_name: str = "uploaded.pdf") -> List[InvoiceRecord]:
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    records: List[InvoiceRecord] = []
+    for page in reader.pages:
+        rec = parse_invoice_page_text(page.extract_text() or "", idx=len(records) + 1, source_name=source_name)
+        if rec is not None:
+            records.append(rec)
+    return records
+
+

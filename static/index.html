@@ -176,11 +176,11 @@
     </div>
 
     <div class="dropzone" id="dropzone">
-      <input type="file" id="fileInput" accept=".csv" multiple hidden />
+      <input type="file" id="fileInput" accept=".csv,.pdf" multiple hidden />
       <div style="font-size:15px;margin-bottom:4px;">
-        <strong>Drop one or more CSV files here</strong> or click to browse
+        <strong>Drop CSV or Invoice PDF files here</strong> or click to browse
       </div>
-      <div class="sub">Supports 15, 30, or 500+ rows across multiple brands (The Maximum Fuel Nutrition, Luxe Glowing Derm, etc.)</div>
+      <div class="sub">Supports CSV exports or previously generated Invoice PDFs (single or combined)</div>
     </div>
 
     <div class="style-bar">
@@ -310,6 +310,7 @@
 
   <script>
     let loadedFiles = [];
+    let loadedPdfFiles = [];
     let pastedPlainText = '';
     let parsedRecords = [];
     let detectedBrands = [];
@@ -359,14 +360,15 @@
     let customSwatchTheme = '';
     let hasEditedRecords = false;
 
-    async function parseFiles(files, plainText = '') {
+    async function parseFiles(files, plainText = '', pdfFiles = []) {
       loadedFiles = files;
+      loadedPdfFiles = pdfFiles;
       pastedPlainText = plainText;
       hasEditedRecords = false;
       const res = await fetch('/api/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: loadedFiles, plain_text: pastedPlainText, theme: activeThemeValue(), font: fontSelect.value })
+        body: JSON.stringify({ files: loadedFiles, pdf_files: loadedPdfFiles, plain_text: pastedPlainText, theme: activeThemeValue(), font: fontSelect.value })
       });
       const data = await res.json();
       parsedRecords = data.records || [];
@@ -381,7 +383,7 @@
       document.getElementById('statTotal').textContent = `$${(data.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       document.getElementById('statBrands').textContent = detectedBrands.length ? detectedBrands.length : '—';
       document.getElementById('statDiscounts').textContent = data.discount_count || 0;
-      const srcNames = files.map(f => f.name);
+      const srcNames = [...files.map(f => f.name), ...pdfFiles.map(f => f.name)];
       if (pastedPlainText.trim()) srcNames.push('Pasted Text');
       document.getElementById('fileBadge').textContent = srcNames.join(', ') || 'No files loaded';
 
@@ -493,6 +495,7 @@
       previewTitle.textContent = `INV-${rec.order_id || rec.row_index} · ${rec.customer_name}`;
       const payload = {
         files: loadedFiles,
+        pdf_files: loadedPdfFiles,
         plain_text: pastedPlainText,
         theme: activeThemeValue(),
         font: fontSelect.value,
@@ -515,6 +518,7 @@
       showToast('Generating PDFs...');
       const payload = {
         files: loadedFiles,
+        pdf_files: loadedPdfFiles,
         plain_text: pastedPlainText,
         theme: activeThemeValue(),
         font: fontSelect.value,
@@ -551,14 +555,30 @@
     });
     fileInput.addEventListener('change', async e => handleBrowserFiles(e.target.files));
 
+    function readAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
     async function handleBrowserFiles(fileList) {
       const files = [];
+      const pdfs = [];
       for (const f of fileList) {
-        if (f.name.toLowerCase().endsWith('.csv')) {
+        const low = f.name.toLowerCase();
+        if (low.endsWith('.csv')) {
           files.push({ name: f.name, content: await f.text() });
+        } else if (low.endsWith('.pdf')) {
+          pdfs.push({ name: f.name, data_url: await readAsDataUrl(f) });
         }
       }
-      if (files.length) await parseFiles(files, pastedPlainText);
+      if (files.length || pdfs.length) {
+        await parseFiles(files, pastedPlainText, pdfs);
+        if (pdfs.length) showToast(`Loaded ${parsedRecords.length} invoice(s) from PDF`);
+      }
     }
 
     themeSelect.addEventListener('change', () => {

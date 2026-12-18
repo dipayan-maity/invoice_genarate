@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 from pypdf import PdfWriter
 
 from batch_generate import _resolve_brand_logo
-from invoice_parser import InvoiceRecord, parse_csv_text, parse_plain_text
+from invoice_parser import InvoiceRecord, parse_csv_text, parse_pdf_bytes, parse_plain_text
 from pdf_renderer import render_invoice_pdf
 from themes import THEMES
 
@@ -106,6 +106,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         files = body.get("files") or []
+        pdf_files = body.get("pdf_files") or []
         plain_text = str(body.get("plain_text") or "")
         edited_records = body.get("records")
         theme = str(body.get("theme") or "auto")
@@ -118,7 +119,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 decoded = _decode_logo_data_url(data_url)
                 if decoded:
                     logo_by_brand[str(bname)] = decoded
-        records = _records_from_edited(edited_records) if isinstance(edited_records, list) else _records_from_payload(files, plain_text)
+        records = _records_from_edited(edited_records) if isinstance(edited_records, list) else _records_from_payload(files, plain_text, pdf_files)
 
         if parsed.path == "/api/parse":
             brands = sorted({r.dba_name for r in records if r.dba_name})
@@ -285,13 +286,22 @@ def _records_from_edited(items: List[Dict[str, Any]]) -> List[InvoiceRecord]:
     return out
 
 
-def _records_from_payload(files: List[Dict[str, str]], plain_text: str = "") -> List[InvoiceRecord]:
+def _records_from_payload(
+    files: List[Dict[str, str]],
+    plain_text: str = "",
+    pdf_files: Optional[List[Dict[str, Any]]] = None,
+) -> List[InvoiceRecord]:
     records: List[InvoiceRecord] = []
     for item in files:
         name = str(item.get("name") or "upload.csv")
         content = str(item.get("content") or "")
         if content.strip():
             records.extend(parse_csv_text(content, source_name=name))
+    for item in (pdf_files or []):
+        name = str(item.get("name") or "upload.pdf")
+        pdf_bytes = _decode_logo_data_url(item.get("data_url"))
+        if pdf_bytes:
+            records.extend(parse_pdf_bytes(pdf_bytes, source_name=name))
     if plain_text.strip():
         records.extend(parse_plain_text(plain_text, source_name="pasted_orders.txt"))
     for i, rec in enumerate(records, start=1):

@@ -6,6 +6,7 @@
   <title>Invoice PDF Studio — Live</title>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <style>
     :root {
       --bg: #0b1120;
@@ -182,11 +183,11 @@
     </div>
 
     <div class="dropzone" id="dropzone">
-      <input type="file" id="fileInput" accept=".csv" multiple hidden />
+      <input type="file" id="fileInput" accept=".csv,.pdf" multiple hidden />
       <div style="font-size:15px;margin-bottom:4px;">
-        <strong>Drop one or more CSV files here</strong> or click to browse
+        <strong>Drop CSV or Invoice PDF files here</strong> or click to browse
       </div>
-      <div class="sub">Runs completely in your browser — your CSV data never leaves your computer</div>
+      <div class="sub">100% in your browser — upload CSV exports OR previously generated Invoice PDFs to edit &amp; re-export</div>
     </div>
 
     <div class="style-bar">
@@ -1328,10 +1329,195 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
     dz.ondragleave = () => dz.classList.remove('dragover');
     dz.ondrop = async e => { e.preventDefault(); dz.classList.remove('dragover'); handleFiles(e.dataTransfer.files); };
     fi.onchange = e => handleFiles(e.target.files);
+    function cleanPdfDash(v) {
+      const s = String(v || '').trim();
+      return (s === '—' || s === '-' || s === '--') ? '' : s;
+    }
+
+    function extractPdfPageLines(content) {
+      const lines = [];
+      let cur = '', prevY = null, prevEndX = null;
+      for (const item of (content.items || [])) {
+        const s = String(item.str || '');
+        const x = item.transform ? item.transform[4] : 0;
+        const y = item.transform ? item.transform[5] : 0;
+        const w = item.width || 0;
+        if (prevY !== null && (Math.abs(y - prevY) >= 2.8 || x < prevEndX - 18)) {
+          const t = cur.replace(/\s+/g, ' ').trim();
+          if (t) lines.push(t);
+          cur = s;
+        } else {
+          if (s && cur && !cur.endsWith(' ') && !s.startsWith(' ') && prevEndX !== null && (x - prevEndX) > 1.5) {
+            cur += ' ' + s;
+          } else {
+            cur += s;
+          }
+        }
+        prevY = y;
+        prevEndX = x + w;
+        if (item.hasEOL) {
+          const t = cur.replace(/\s+/g, ' ').trim();
+          if (t) lines.push(t);
+          cur = ''; prevY = null; prevEndX = null;
+        }
+      }
+      const tail = cur.replace(/\s+/g, ' ').trim();
+      if (tail) lines.push(tail);
+      return lines.filter(Boolean);
+    }
+
+    function parseInvoicePdfLines(lines, rowIdx) {
+      let txnId = '', orderId = '', dateRaw = '', payCode = '', payBrand = 'Card', maskedAccount = '';
+      let authNumber = '', entryMode = '', sourceCode = '', transactionType = 'Card Order';
+      let custName = '', custEmail = '', custTel = '', custAddrRaw = '';
+      let merchName = '', dbaName = '', merchAddr = '', merchEmail = '', merchTel = '', merchDom = '';
+      let product = '', qty = 1, unitPrice = 0, amountPaid = 0;
+
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i], nxt = lines[i + 1] || '';
+        if (ln === 'Transaction ID' && !txnId && nxt) txnId = nxt;
+        else if (ln === 'Order ID' && !orderId && nxt) orderId = nxt;
+        else if (ln === 'Date & Time' && !dateRaw && nxt) dateRaw = nxt;
+        else if (ln === 'Payment Type' && nxt) {
+          const m = nxt.match(/^(.+?)\s*\(([A-Z]{2,4})\)$/);
+          if (m) { payBrand = m[1].trim(); payCode = m[2].trim().toUpperCase(); }
+          else payBrand = nxt;
+        }
+      }
+
+      const sliceBetween = (startHdr, endHdrs) => {
+        const s = lines.indexOf(startHdr);
+        if (s < 0) return [];
+        let e = lines.length;
+        for (let i = s + 1; i < lines.length; i++) {
+          if (endHdrs.includes(lines[i])) { e = i; break; }
+        }
+        return lines.slice(s + 1, e);
+      };
+
+      let curK = '';
+      for (const ln of sliceBetween('Customer Information', ['Merchant Information', 'Transaction Details'])) {
+        if (ln.startsWith('Name:')) { curK = 'n'; custName = cleanPdfDash(ln.slice(5)); }
+        else if (ln.startsWith('Email:')) { curK = 'e'; custEmail = cleanPdfDash(ln.slice(6)); }
+        else if (ln.startsWith('Phone:')) { curK = 'p'; custTel = cleanPdfDash(ln.slice(6)); }
+        else if (ln.startsWith('Address:')) { curK = 'a'; custAddrRaw = cleanPdfDash(ln.slice(8)); }
+        else if (curK === 'a') custAddrRaw = custAddrRaw ? `${custAddrRaw} ${ln}` : cleanPdfDash(ln);
+      }
+
+      curK = '';
+      for (const ln of sliceBetween('Merchant Information', ['Transaction Details', 'Transaction Approved'])) {
+        if (ln.startsWith('Merchant:')) { curK = 'm'; merchName = cleanPdfDash(ln.slice(9)); }
+        else if (ln.startsWith('DBA:')) { curK = 'd'; dbaName = cleanPdfDash(ln.slice(4)); }
+        else if (ln.startsWith('Address:')) { curK = 'a'; merchAddr = cleanPdfDash(ln.slice(8)); }
+        else if (ln.startsWith('Email:')) { curK = 'e'; merchEmail = cleanPdfDash(ln.slice(6)); }
+        else if (ln.startsWith('Phone:')) { curK = 'p'; merchTel = cleanPdfDash(ln.slice(6)); }
+        else if (ln.startsWith('Website:')) { curK = 'w'; merchDom = cleanPdfDash(ln.slice(8)); }
+        else if (curK === 'a') merchAddr = merchAddr ? `${merchAddr} ${ln}` : cleanPdfDash(ln);
+      }
+
+      const itemLines = [];
+      let inItems = false;
+      for (const ln of sliceBetween('Transaction Details', ['Transaction Approved', 'Payment Method'])) {
+        if (ln.startsWith('Product') && ln.includes('Quantity') && ln.includes('Unit Price')) { inItems = true; continue; }
+        if (ln.startsWith('Subtotal ') || ln.startsWith('Total ')) {
+          inItems = false;
+          const mt = ln.match(/\$([0-9,]+\.\d{2})/);
+          if (mt && (ln.startsWith('Total ') || amountPaid <= 0)) amountPaid = parseMoney(mt[1]);
+          continue;
+        }
+        if (inItems) itemLines.push(ln);
+      }
+      if (itemLines.length) {
+        const joined = itemLines.join(' ');
+        const mr = joined.match(/^(.*?)\s+(\d+)\s+\$([0-9,]+\.\d{2})\s+\$([0-9,]+\.\d{2})$/);
+        if (mr) {
+          product = mr[1].trim();
+          qty = Math.max(1, parseInt(mr[2], 10));
+          unitPrice = parseMoney(mr[3]);
+          if (amountPaid <= 0) amountPaid = parseMoney(mr[4]);
+        } else product = joined;
+      }
+      if (amountPaid <= 0) {
+        const tv = lines.indexOf('Transaction Value');
+        if (tv >= 0 && tv + 1 < lines.length) amountPaid = parseMoney(lines[tv + 1]);
+      }
+
+      for (const ln of sliceBetween('Payment Method', ['Secure Payment', 'Thank You'])) {
+        if (['VISA', 'AMERICAN', 'EXPRESS', 'DISCOVER'].includes(ln)) continue;
+        if (ln.includes('•') && !ln.startsWith('Auth:')) {
+          const parts = ln.split('•').map(s => s.trim());
+          const mp = (parts[0] || '').match(/^(.+?)\s*\(([A-Z]{2,4})\)$/);
+          if (mp) { payBrand = mp[1].trim(); payCode = mp[2].trim().toUpperCase(); }
+          if (parts.length >= 2) maskedAccount = parts[parts.length - 1];
+        } else if (ln.startsWith('Auth:')) {
+          const ma = ln.match(/Auth:\s*([^•]+)/), me = ln.match(/Entry:\s*([^•]+)/), ms = ln.match(/Source:\s*(.+)$/);
+          if (ma) authNumber = cleanPdfDash(ma[1]);
+          if (me) entryMode = cleanPdfDash(me[1]);
+          if (ms) sourceCode = cleanPdfDash(ms[1]);
+        } else if (ln.startsWith('Type:')) {
+          transactionType = cleanPdfDash(ln.slice(5)) || 'Card Order';
+        }
+      }
+
+      if (!orderId && !txnId && !custName && !product) return null;
+      if (unitPrice <= 0 && amountPaid > 0) unitPrice = Math.round((amountPaid / qty) * 100) / 100;
+      const last4 = (maskedAccount.match(/\d+/g) || ['••••']).pop().slice(-4);
+      return {
+        rowIndex: rowIdx, maskedAccount, cardLast4: last4, paymentCode: payCode,
+        paymentBrand: CARD_BRANDS[payCode] || payBrand || 'Card', dateRaw,
+        transactionType, sourceCode, authNumber, entryMode, amountPaid,
+        merchantName: merchName, dbaName: dbaName || merchName || 'Merchant',
+        merchantAddress: merchAddr, merchantEmail: merchEmail, merchantTel: merchTel, merchantDomain: merchDom,
+        transactionId: txnId, orderId, customerName: custName || 'Customer', customerEmail: custEmail,
+        customerTel: custTel, customerAddressLines: custAddrRaw ? [custAddrRaw] : [],
+        product: product || 'Order Item', quantity: qty, unitPrice
+      };
+    }
+
+    async function parsePdfFile(file) {
+      if (!window.pdfjsLib) throw new Error('PDF reader library still loading');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+      const data = new Uint8Array(await file.arrayBuffer());
+      const pdf = await pdfjsLib.getDocument({ data }).promise;
+      const out = [];
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        const rec = parseInvoicePdfLines(extractPdfPageLines(content), out.length + 1);
+        if (rec) out.push(rec);
+      }
+      return out;
+    }
+
     async function handleFiles(fl) {
-      const files = [];
-      for (const f of fl) if (f.name.toLowerCase().endsWith('.csv')) files.push({ name: f.name, content: await f.text() });
-      if (files.length) loadFiles(files);
+      const csvFiles = [];
+      const pdfFiles = [];
+      for (const f of fl) {
+        const low = f.name.toLowerCase();
+        if (low.endsWith('.csv')) csvFiles.push({ name: f.name, content: await f.text() });
+        else if (low.endsWith('.pdf')) pdfFiles.push(f);
+      }
+      let allRecs = csvFiles.length ? parseRecords(csvFiles) : [];
+      const names = csvFiles.map(f => f.name);
+      if (pdfFiles.length) {
+        showToast('Reading uploaded PDF...');
+        for (const pf of pdfFiles) {
+          try {
+            const pdfRecs = await parsePdfFile(pf);
+            allRecs = allRecs.concat(pdfRecs);
+            names.push(pf.name);
+          } catch (err) {
+            showToast(`Could not read ${pf.name}`);
+          }
+        }
+      }
+      allRecs.forEach((r, idx) => { r.rowIndex = idx + 1; });
+      if (allRecs.length) {
+        applyParsedRecords(allRecs, names.join(', '));
+        if (pdfFiles.length) showToast(`Loaded ${allRecs.length} invoice(s) — click Edit Invoice to update!`);
+      } else if (pdfFiles.length || csvFiles.length) {
+        showToast('No invoice records found in uploaded file(s)');
+      }
     }
 
     document.getElementById('themeSelect').onchange = () => {
