@@ -192,7 +192,15 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
     let parsedRecords = [];
     let detectedBrands = [];
     let activeIndex = 0;
-    let logoByBrand = {};
+    const LOGO_STORAGE_KEY = 'invoice_studio_logos_v1';
+    let logoByBrand = (() => {
+      try { return JSON.parse(localStorage.getItem(LOGO_STORAGE_KEY) || '{}') || {}; }
+      catch { return {}; }
+    })();
+    function persistLogos() {
+      try { localStorage.setItem(LOGO_STORAGE_KEY, JSON.stringify(logoByBrand)); }
+      catch {}
+    }
     let lastPreviewUrl = null;
 
     function showToast(msg) {
@@ -799,12 +807,18 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
         inp.onchange = async () => {
           if (!inp.files[0]) return;
           logoByBrand[brand] = await processLogoImage(inp.files[0]);
+          persistLogos();
           renderBrandLogosBar();
-          showToast(`Logo applied for ${brand}`);
+          showToast(`Logo saved in browser for ${brand}`);
           if (parsedRecords.length) selectInvoice(activeIndex);
         };
         const clr = bar.querySelector(`[data-brand-clear="${idx}"]`);
-        if (clr) clr.onclick = () => { delete logoByBrand[brand]; renderBrandLogosBar(); if (parsedRecords.length) selectInvoice(activeIndex); };
+        if (clr) clr.onclick = () => {
+          delete logoByBrand[brand];
+          persistLogos();
+          renderBrandLogosBar();
+          if (parsedRecords.length) selectInvoice(activeIndex);
+        };
         bar.querySelector(`[data-brand-zip="${idx}"]`).onclick = () => exportZip(brand);
       });
     }
