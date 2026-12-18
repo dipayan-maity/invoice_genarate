@@ -1,0 +1,307 @@
+"""
+Local Invoice PDF Studio Web Server (zero external dependencies beyond stdlib + reportlab/pypdf).
+Run with: python app_server.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import io
+import json
+import os
+import tempfile
+import urllib.parse
+import webbrowser
+import zipfile
+from dataclasses import asdict
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from pypdf import PdfWriter
+
+from batch_generate import _resolve_brand_logo
+from invoice_parser import InvoiceRecord, parse_csv_text
+from pdf_renderer import render_invoice_pdf
+from themes import THEMES
+
+
+APP_DIR = Path(__file__).resolve().parent
+STATIC_DIR = APP_DIR / "static"
+SAMPLE_DIR = APP_DIR / "sample_data"
+OUTPUT_DIR = APP_DIR / "output"
+LOGOS_DIR = APP_DIR / "logos"
+
+
+class StudioHandler(BaseHTTPRequestHandler):
+    server_version = "InvoicePDFStudio/1.0"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+    def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, data: bytes, content_type: str, filename: str | None = None) -> None:
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json_body(self) -> Dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path in ("/", "/index.html"):
+            html_file = STATIC_DIR / "index.html"
+            self._send_bytes(html_file.read_bytes(), "text/html; charset=utf-8")
+            return
+
+        if parsed.path == "/api/themes":
+            items = [
+                {"key": "auto", "name": "Auto-Detect by Brand (Green / Luxe Rose)"},
+                {"key": "client_green", "name": "Maximum Fuel Green (Logo Match)"},
+                {"key": "client_luxe", "name": "Luxe Coral-Rose (Logo Match)"},
+                {"key": "minimal", "name": "Enterprise Minimal (White & Gray)"},
+            ]
+            self._send_json({"themes": items})
+            return
+
+        if parsed.path == "/api/sample":
+            files_payload: List[Dict[str, str]] = []
+            if SAMPLE_DIR.exists():
+                for csv_path in sorted(SAMPLE_DIR.glob("*.csv")):
+                    files_payload.append({
+                        "name": csv_path.name,
+                        "content": csv_path.read_text(encoding="utf-8-sig", errors="replace"),
+                    })
+            self._send_json({"files": files_payload})
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        try:
+            body = self._read_json_body()
+        except Exception as exc:
+            self._send_json({"error": f"Invalid JSON payload: {exc}"}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        files = body.get("files") or []
+        theme = str(body.get("theme") or "auto")
+        logo_bytes = _decode_logo_data_url(body.get("logo_data_url"))
+        raw_brand_logos = body.get("logo_by_brand") or {}
+        logo_by_brand: Dict[str, bytes] = {}
+        if isinstance(raw_brand_logos, dict):
+            for bname, data_url in raw_brand_logos.items():
+                decoded = _decode_logo_data_url(data_url)
+                if decoded:
+                    logo_by_brand[str(bname)] = decoded
+        records = _records_from_payload(files)
+
+        if parsed.path == "/api/parse":
+            brands = sorted({r.dba_name for r in records if r.dba_name})
+            default_logos: Dict[str, str] = {}
+            for rec in records:
+                if rec.dba_name and rec.dba_name not in default_logos:
+                    lp = _resolve_brand_logo(rec, LOGOS_DIR, None)
+                    if lp and lp.is_file():
+                        ext = lp.suffix.lower().lstrip(".") or "png"
+                        mime = "jpeg" if ext == "jpg" else ext
+                        b64 = base64.b64encode(lp.read_bytes()).decode("ascii")
+                        default_logos[rec.dba_name] = f"data:image/{mime};base64,{b64}"
+            summary = {
+                "count": len(records),
+                "total_amount": round(sum(r.amount_paid for r in records), 2),
+                "brands": brands,
+                "discount_count": sum(1 for r in records if r.discount > 0),
+                "default_logos": default_logos,
+                "records": [asdict(r) for r in records],
+            }
+            self._send_json(summary)
+            return
+
+        if not records:
+            self._send_json({"error": "No valid invoice rows found in uploaded CSV(s)."}, status=HTTPStatus.BAD_REQUEST)
+            return
+
+        if parsed.path == "/api/preview-pdf":
+            idx = int(body.get("index", 0))
+            if idx < 0 or idx >= len(records):
+                self._send_json({"error": "Invalid record index."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            with tempfile.TemporaryDirectory() as tmp:
+                pdf_path = Path(tmp) / "preview.pdf"
+                rec = records[idx]
+                rec_logo = logo_by_brand.get(rec.dba_name) or logo_bytes
+                if rec_logo is None:
+                    lp = _resolve_brand_logo(rec, LOGOS_DIR, None)
+                    if lp and lp.is_file():
+                        rec_logo = lp.read_bytes()
+                render_invoice_pdf(rec, pdf_path, theme_override=theme, logo_bytes=rec_logo)
+                self._send_bytes(pdf_path.read_bytes(), "application/pdf")
+            return
+
+        if parsed.path == "/api/export-zip":
+            save_local = bool(body.get("save_local", True))
+            group_by_brand = bool(body.get("group_by_brand", False))
+            brand_filter = body.get("brand_filter")
+            target_records = [r for r in records if r.dba_name == brand_filter] if brand_filter else records
+            if not target_records:
+                self._send_json({"error": "No invoices match selected brand."}, status=HTTPStatus.BAD_REQUEST)
+                return
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_dir = Path(tmp)
+                generated = _render_all(
+                    target_records,
+                    tmp_dir,
+                    theme=theme,
+                    group_by_brand=False if brand_filter else group_by_brand,
+                    logo_bytes=logo_bytes,
+                    logo_by_brand=logo_by_brand,
+                )
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                    for rel_name, path in generated:
+                        zf.write(path, arcname=rel_name)
+                if save_local and not brand_filter:
+                    _mirror_to_output(generated, target_records)
+                if brand_filter:
+                    bslug = "".join(ch if ch.isalnum() or ch in (" ", "-", "_") else "_" for ch in str(brand_filter)).strip()
+                    dl_name = f"{'_'.join(bslug.split()) or 'Brand'}_Invoices.zip"
+                else:
+                    dl_name = "Invoices_PDF_Bundle.zip"
+                self._send_bytes(buf.getvalue(), "application/zip", filename=dl_name)
+            return
+
+        if parsed.path == "/api/export-combined":
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_dir = Path(tmp)
+                generated = _render_all(
+                    records,
+                    tmp_dir,
+                    theme=theme,
+                    group_by_brand=False,
+                    logo_bytes=logo_bytes,
+                    logo_by_brand=logo_by_brand,
+                )
+                writer = PdfWriter()
+                for _, path in generated:
+                    writer.append(str(path))
+                out_buf = io.BytesIO()
+                writer.write(out_buf)
+                writer.close()
+                self._send_bytes(out_buf.getvalue(), "application/pdf", filename="All_Invoices_Combined.pdf")
+            return
+
+        self.send_error(HTTPStatus.NOT_FOUND, "Not found")
+
+
+def _decode_logo_data_url(data_url: Any) -> Optional[bytes]:
+    if not data_url or not isinstance(data_url, str):
+        return None
+    if "," in data_url and data_url.startswith("data:"):
+        _, b64 = data_url.split(",", 1)
+    else:
+        b64 = data_url
+    try:
+        return base64.b64decode(b64)
+    except Exception:
+        return None
+
+
+def _records_from_payload(files: List[Dict[str, str]]) -> List[InvoiceRecord]:
+    records: List[InvoiceRecord] = []
+    for item in files:
+        name = str(item.get("name") or "upload.csv")
+        content = str(item.get("content") or "")
+        if content.strip():
+            records.extend(parse_csv_text(content, source_name=name))
+    for i, rec in enumerate(records, start=1):
+        rec.row_index = i
+    return records
+
+
+def _render_all(
+    records: List[InvoiceRecord],
+    root_dir: Path,
+    theme: str,
+    group_by_brand: bool,
+    logo_bytes: Optional[bytes] = None,
+    logo_by_brand: Optional[Dict[str, bytes]] = None,
+) -> List[tuple[str, Path]]:
+    seen: Dict[str, int] = {}
+    results: List[tuple[str, Path]] = []
+    brand_map = logo_by_brand or {}
+    for rec in records:
+        prefix = ""
+        if group_by_brand:
+            slug = "".join(ch if ch.isalnum() or ch in (" ", "-", "_") else "_" for ch in rec.dba_name).strip()
+            slug = "_".join(slug.split()) or "Brand"
+            prefix = f"{slug}/"
+        rel = f"{prefix}{rec.safe_filename}"
+        if rel in seen:
+            seen[rel] += 1
+            p = Path(rel)
+            rel = str(p.with_name(f"{p.stem}_{seen[rel]}{p.suffix}")).replace("\\", "/")
+        else:
+            seen[rel] = 1
+        target = root_dir / rel
+        rec_logo = brand_map.get(rec.dba_name) or logo_bytes
+        if rec_logo is None:
+            lp = _resolve_brand_logo(rec, LOGOS_DIR, None)
+            if lp and lp.is_file():
+                rec_logo = lp.read_bytes()
+        render_invoice_pdf(rec, target, theme_override=theme, logo_bytes=rec_logo)
+        results.append((rel, target))
+    return results
+
+
+def _mirror_to_output(generated: List[tuple[str, Path]], records: List[InvoiceRecord]) -> None:
+    indiv = OUTPUT_DIR / "individual"
+    indiv.mkdir(parents=True, exist_ok=True)
+    writer = PdfWriter()
+    for rel, src in generated:
+        dst = indiv / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(src.read_bytes())
+        writer.append(str(dst))
+    with (OUTPUT_DIR / "All_Invoices_Combined.pdf").open("wb") as f:
+        writer.write(f)
+    writer.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Start the Invoice PDF Studio web UI.")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), StudioHandler)
+    url = f"http://127.0.0.1:{args.port}"
+    print(f"Invoice PDF Studio running at {url}")
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down Invoice PDF Studio.")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

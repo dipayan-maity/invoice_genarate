@@ -1,0 +1,9 @@
+# Ignore real client data, logos, and generated outputs
+output/
+sample_data/
+logos/
+__pycache__/
+*.pyc
+.edge_profile/
+*.zip
+*.pdf

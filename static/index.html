@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice PDF Studio</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #263248;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-2: #d97706;
+      --green: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .container { max-width: 1280px; margin: 0 auto; padding: 28px 24px 48px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 16px; margin-bottom: 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0b1120; font-weight: 800; display: grid; place-items: center; font-size: 18px;
+      box-shadow: 0 10px 25px rgba(245, 158, 11, 0.25);
+    }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, button {
+      font-family: inherit; font-size: 13.5px; border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 14px; background: var(--panel-2); color: var(--text); cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    select:hover, button:hover { border-color: #475569; }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0b1120; font-weight: 700; border: none;
+    }
+    button.primary:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    button.secondary { background: #1e293b; font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+    .dropzone {
+      border: 2px dashed #334155; border-radius: 16px; padding: 26px 20px; text-align: center;
+      background: rgba(17, 24, 39, 0.72); margin-bottom: 20px; cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone.dragover { border-color: var(--accent); background: rgba(245, 158, 11, 0.08); }
+    .dropzone strong { color: var(--accent); }
+
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px; margin-bottom: 22px;
+    }
+    .stat-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+    }
+    .stat-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-val { font-size: 24px; font-weight: 700; margin-top: 6px; }
+
+    .workspace { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 980px) { .workspace { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+    }
+    .panel-head {
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      font-weight: 600; font-size: 14px;
+    }
+    .table-wrap { max-height: 620px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      position: sticky; top: 0; background: #0f172a; text-align: left; padding: 11px 14px;
+      color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 11px 14px; border-bottom: 1px solid #1e293b; vertical-align: middle; }
+    tr { cursor: pointer; transition: background 0.12s; }
+    tr:hover { background: rgba(255, 255, 255, 0.03); }
+    tr.active { background: rgba(245, 158, 11, 0.12); }
+
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+    .badge.promo {
+      background: rgba(245, 158, 11, 0.14); color: #fbbf24; border-color: rgba(245, 158, 11, 0.3);
+    }
+    .preview-frame { width: 100%; height: 620px; border: none; background: #1e293b; display: block; }
+    .empty { padding: 48px 20px; text-align: center; color: var(--muted); }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #0f172a; border: 1px solid var(--accent);
+      padding: 12px 16px; border-radius: 10px; font-size: 13px; display: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">IN</div>
+        <div>
+          <h1>Invoice PDF Studio</h1>
+          <div class="sub">Batch-generate branded, print-ready vector PDF invoices from CSV exports</div>
+        </div>
+      </div>
+      <div class="controls">
+        <select id="themeSelect"></select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);">
+          <input type="checkbox" id="groupByBrand" checked /> Group by Brand
+        </label>
+        <button class="secondary" id="loadSampleBtn">Load Sample CSV</button>
+        <button class="secondary" id="exportCombinedBtn" disabled>Combined PDF</button>
+        <button class="primary" id="exportZipBtn" disabled>Generate All PDFs (.zip)</button>
+      </div>
+    </header>
+
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept=".csv" multiple hidden />
+      <div style="font-size:15px;margin-bottom:4px;">
+        <strong>Drop one or more CSV files here</strong> or click to browse
+      </div>
+      <div class="sub">Supports 15, 30, or 500+ rows across multiple brands (The Maximum Fuel Nutrition, Luxe Glowing Derm, etc.)</div>
+    </div>
+
+    <div id="brandLogosBar" style="display:none;flex-wrap:wrap;gap:12px;margin-bottom:18px;"></div>
+
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-label">Invoices Ready</div>
+        <div class="stat-val" id="statCount">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Revenue</div>
+        <div class="stat-val" id="statTotal">$0.00</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Brands Detected</div>
+        <div class="stat-val" id="statBrands">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Bundle Discounts</div>
+        <div class="stat-val" id="statDiscounts">0</div>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <div class="panel">
+        <div class="panel-head">
+          <span>Invoice Queue</span>
+          <span id="fileBadge" class="sub">No files loaded</span>
+        </div>
+        <div class="table-wrap" id="tableWrap">
+          <div class="empty">Load a CSV file or click <b>Load Sample CSV</b> to preview invoices.</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span>Live PDF Preview</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span id="previewTitle" class="sub">Select a row</span>
+            <button class="secondary" id="downloadSingleBtn" style="padding:5px 10px;font-size:12px;" disabled>Download PDF</button>
+          </div>
+        </div>
+        <iframe id="previewFrame" class="preview-frame" title="Invoice Preview"></iframe>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let loadedFiles = [];
+    let parsedRecords = [];
+    let detectedBrands = [];
+    let activeIndex = 0;
+    let logoByBrand = {};
+
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const brandLogosBar = document.getElementById('brandLogosBar');
+    const themeSelect = document.getElementById('themeSelect');
+    const groupByBrand = document.getElementById('groupByBrand');
+    const exportZipBtn = document.getElementById('exportZipBtn');
+    const exportCombinedBtn = document.getElementById('exportCombinedBtn');
+    const downloadSingleBtn = document.getElementById('downloadSingleBtn');
+    const loadSampleBtn = document.getElementById('loadSampleBtn');
+    const tableWrap = document.getElementById('tableWrap');
+    const previewFrame = document.getElementById('previewFrame');
+    const previewTitle = document.getElementById('previewTitle');
+    let lastPreviewUrl = null;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3500);
+    }
+
+    async function initThemes() {
+      const res = await fetch('/api/themes');
+      const data = await res.json();
+      themeSelect.innerHTML = data.themes.map(t => `<option value="${t.key}">${t.name}</option>`).join('');
+    }
+
+    async function parseFiles(files) {
+      loadedFiles = files;
+      const res = await fetch('/api/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: loadedFiles, theme: themeSelect.value })
+      });
+      const data = await res.json();
+      parsedRecords = data.records || [];
+      detectedBrands = data.brands || [];
+      if (data.default_logos) {
+        for (const [b, url] of Object.entries(data.default_logos)) {
+          if (!logoByBrand[b]) logoByBrand[b] = url;
+        }
+      }
+
+      document.getElementById('statCount').textContent = data.count || 0;
+      document.getElementById('statTotal').textContent = `$${(data.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      document.getElementById('statBrands').textContent = detectedBrands.length ? detectedBrands.length : '—';
+      document.getElementById('statDiscounts').textContent = data.discount_count || 0;
+      document.getElementById('fileBadge').textContent = files.map(f => f.name).join(', ');
+
+      exportZipBtn.disabled = parsedRecords.length === 0;
+      exportCombinedBtn.disabled = parsedRecords.length === 0;
+      downloadSingleBtn.disabled = parsedRecords.length === 0;
+
+      renderBrandLogosBar();
+      renderTable();
+      if (parsedRecords.length > 0) {
+        selectInvoice(0);
+      } else {
+        previewFrame.src = 'about:blank';
+        previewTitle.textContent = 'Select a row';
+      }
+    }
+
+    function renderTable() {
+      if (!parsedRecords.length) {
+        tableWrap.innerHTML = '<div class="empty">No invoice rows found in the selected CSV.</div>';
+        return;
+      }
+      const rowsHtml = parsedRecords.map((r, i) => `
+        <tr data-idx="${i}" class="${i === activeIndex ? 'active' : ''}">
+          <td><b>INV-${r.order_id || r.row_index}</b><br><span class="sub">${r.date_formatted}</span></td>
+          <td>${r.customer_name}<br><span class="sub">${r.customer_email || r.dba_name}</span></td>
+          <td>${r.product}<br><span class="sub">Qty ${r.quantity} · ${r.payment_brand} ••${r.card_last4}</span></td>
+          <td style="text-align:right;font-weight:700;">
+            $${Number(r.amount_paid).toFixed(2)}
+            ${r.discount > 0 ? `<br><span class="badge promo">-$${Number(r.discount).toFixed(2)} promo</span>` : `<br><span class="badge">PAID</span>`}
+          </td>
+        </tr>
+      `).join('');
+
+      tableWrap.innerHTML = `
+        <table>
+          <thead><tr><th>Invoice</th><th>Customer</th><th>Item & Card</th><th style="text-align:right;">Paid</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+      tableWrap.querySelectorAll('tbody tr').forEach(tr => {
+        tr.addEventListener('click', () => selectInvoice(Number(tr.dataset.idx)));
+      });
+    }
+
+    function renderBrandLogosBar() {
+      if (!detectedBrands.length) {
+        brandLogosBar.style.display = 'none';
+        brandLogosBar.innerHTML = '';
+        return;
+      }
+      brandLogosBar.style.display = 'flex';
+      brandLogosBar.innerHTML = detectedBrands.map((brand, idx) => {
+        const hasLogo = Boolean(logoByBrand[brand]);
+        return `
+          <div style="flex:1;min-width:280px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+            <div style="min-width:0;">
+              <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);">Brand Logo</div>
+              <div style="font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${brand}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              ${hasLogo ? `<img src="${logoByBrand[brand]}" alt="${brand}" style="height:32px;max-width:76px;object-fit:contain;border-radius:6px;background:#fff;padding:3px;" />` : ''}
+              <input type="file" id="brandLogoInput_${idx}" accept="image/png,image/jpeg,image/webp" hidden />
+              <button class="secondary" data-brand-upload="${idx}" style="padding:7px 12px;font-size:12.5px;">${hasLogo ? 'Change Logo' : 'Upload Logo'}</button>
+              ${hasLogo ? `<button class="secondary" data-brand-clear="${idx}" style="padding:7px 10px;font-size:12.5px;">✕</button>` : ''}
+              <button class="primary" data-brand-zip="${idx}" style="padding:7px 12px;font-size:12.5px;">Download ZIP</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      detectedBrands.forEach((brand, idx) => {
+        const inputEl = document.getElementById(`brandLogoInput_${idx}`);
+        const upBtn = brandLogosBar.querySelector(`[data-brand-upload="${idx}"]`);
+        const clrBtn = brandLogosBar.querySelector(`[data-brand-clear="${idx}"]`);
+        const zipBtn = brandLogosBar.querySelector(`[data-brand-zip="${idx}"]`);
+        upBtn.addEventListener('click', () => inputEl.click());
+        inputEl.addEventListener('change', () => {
+          const f = inputEl.files && inputEl.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            logoByBrand[brand] = reader.result;
+            renderBrandLogosBar();
+            showToast(`Logo applied for ${brand}`);
+            if (parsedRecords.length) selectInvoice(activeIndex);
+          };
+          reader.readAsDataURL(f);
+        });
+        if (clrBtn) {
+          clrBtn.addEventListener('click', () => {
+            delete logoByBrand[brand];
+            renderBrandLogosBar();
+            if (parsedRecords.length) selectInvoice(activeIndex);
+          });
+        }
+        zipBtn.addEventListener('click', async () => {
+          const slug = brand.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+          await downloadEndpoint('/api/export-zip', `${slug}_Invoices.zip`, brand);
+        });
+      });
+    }
+
+    async function selectInvoice(idx) {
+      activeIndex = idx;
+      renderTable();
+      const rec = parsedRecords[idx];
+      previewTitle.textContent = `INV-${rec.order_id || rec.row_index} · ${rec.customer_name}`;
+      const res = await fetch('/api/preview-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: loadedFiles, theme: themeSelect.value, index: idx, logo_by_brand: logoByBrand })
+      });
+      const blob = await res.blob();
+      if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
+      lastPreviewUrl = URL.createObjectURL(blob);
+      previewFrame.src = lastPreviewUrl + '#toolbar=0&view=FitH';
+    }
+
+    async function downloadEndpoint(endpoint, fallbackName, brandFilter = null) {
+      showToast('Generating PDFs...');
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          files: loadedFiles,
+          theme: themeSelect.value,
+          group_by_brand: groupByBrand.checked,
+          save_local: true,
+          logo_by_brand: logoByBrand,
+          brand_filter: brandFilter
+        })
+      });
+      if (!res.ok) {
+        showToast('Failed to generate PDFs');
+        return;
+      }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fallbackName;
+      a.click();
+      showToast(`Saved ${parsedRecords.length} PDF(s) + downloaded ${fallbackName}`);
+    }
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', async e => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      await handleBrowserFiles(e.dataTransfer.files);
+    });
+    fileInput.addEventListener('change', async e => handleBrowserFiles(e.target.files));
+
+    async function handleBrowserFiles(fileList) {
+      const files = [];
+      for (const f of fileList) {
+        if (f.name.toLowerCase().endsWith('.csv')) {
+          files.push({ name: f.name, content: await f.text() });
+        }
+      }
+      if (files.length) await parseFiles(files);
+    }
+
+    themeSelect.addEventListener('change', () => {
+      if (parsedRecords.length) selectInvoice(activeIndex);
+    });
+    loadSampleBtn.addEventListener('click', async () => {
+      const res = await fetch('/api/sample');
+      const data = await res.json();
+      if (data.files && data.files.length) await parseFiles(data.files);
+    });
+    exportZipBtn.addEventListener('click', () => downloadEndpoint('/api/export-zip', 'Invoices_PDF_Bundle.zip'));
+    exportCombinedBtn.addEventListener('click', () => downloadEndpoint('/api/export-combined', 'All_Invoices_Combined.pdf'));
+    downloadSingleBtn.addEventListener('click', () => {
+      if (!lastPreviewUrl || !parsedRecords[activeIndex]) return;
+      const r = parsedRecords[activeIndex];
+      const safeOrder = String(r.order_id || r.row_index).replace(/[^A-Za-z0-9_-]+/g, '');
+      const a = document.createElement('a');
+      a.href = lastPreviewUrl;
+      a.download = `invoice_${safeOrder}.pdf`;
+      a.click();
+    });
+
+    initThemes().then(() => loadSampleBtn.click());
+  </script>
+</body>
+</html>
