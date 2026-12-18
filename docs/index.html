@@ -123,6 +123,18 @@
       width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
       background: #0f172a; color: var(--text); font-size: 13px;
     }
+    .field.span-2 { grid-column: span 2; }
+    @media (max-width: 640px) {
+      .container { padding: 16px 12px 36px; }
+      h1 { font-size: 19px; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .panel-head { flex-wrap: wrap; }
+      .preview-frame { height: 380px; }
+      .modal-backdrop { padding: 10px; }
+      .modal { padding: 14px; }
+      .edit-grid { grid-template-columns: 1fr; }
+      .field.span-2 { grid-column: span 1; }
+    }
   </style>
 </head>
 <body>
@@ -237,9 +249,10 @@
       <div class="panel">
         <div class="panel-head">
           <span>Live PDF Preview</span>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
             <span id="previewTitle" class="sub">Select a row</span>
             <button class="secondary" id="editInvoiceBtn" style="padding:5px 10px;font-size:12px;" disabled>Edit Invoice</button>
+            <button class="secondary" id="openPdfTabBtn" style="padding:5px 10px;font-size:12px;" disabled>Open PDF</button>
             <button class="secondary" id="downloadSingleBtn" style="padding:5px 10px;font-size:12px;" disabled>Download PDF</button>
           </div>
         </div>
@@ -269,14 +282,14 @@
         <div class="field"><label>Customer Name</label><input id="edCustName" /></div>
         <div class="field"><label>Customer Email</label><input id="edCustEmail" /></div>
         <div class="field"><label>Customer Phone</label><input id="edCustTel" /></div>
-        <div class="field" style="grid-column:span 2;"><label>Customer Address</label><input id="edCustAddr" /></div>
+        <div class="field span-2"><label>Customer Address</label><input id="edCustAddr" /></div>
         <div class="field"><label>Merchant Name</label><input id="edMerchName" /></div>
         <div class="field"><label>Brand / DBA</label><input id="edDba" /></div>
         <div class="field"><label>Merchant Email</label><input id="edMerchEmail" /></div>
         <div class="field"><label>Merchant Phone</label><input id="edMerchTel" /></div>
         <div class="field"><label>Website Domain</label><input id="edMerchDom" /></div>
         <div class="field"><label>Merchant Address</label><input id="edMerchAddr" /></div>
-        <div class="field" style="grid-column:span 2;"><label>Product Description</label><input id="edProduct" /></div>
+        <div class="field span-2"><label>Product Description</label><input id="edProduct" /></div>
         <div class="field"><label>Quantity</label><input id="edQty" type="number" min="1" /></div>
         <div class="field"><label>Unit Price ($)</label><input id="edUnitPrice" type="number" step="0.01" /></div>
         <div class="field"><label>Total Paid ($)</label><input id="edTotal" type="number" step="0.01" /></div>
@@ -1267,6 +1280,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       document.getElementById('exportZipBtn').disabled = !parsedRecords.length;
       document.getElementById('exportCombinedBtn').disabled = !parsedRecords.length;
       document.getElementById('downloadSingleBtn').disabled = !parsedRecords.length;
+      document.getElementById('openPdfTabBtn').disabled = !parsedRecords.length;
       document.getElementById('editInvoiceBtn').disabled = !parsedRecords.length;
       renderBrandLogosBar();
       renderTable();
@@ -1438,6 +1452,10 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
     document.getElementById('loadDemoBtn').onclick = () => loadFiles([{ name: 'demo_example.csv', content: DEMO_CSV }]);
     document.getElementById('exportZipBtn').onclick = () => exportZip(null);
     document.getElementById('exportCombinedBtn').onclick = exportCombined;
+    document.getElementById('openPdfTabBtn').onclick = () => {
+      if (!lastPreviewUrl) return;
+      window.open(lastPreviewUrl, '_blank', 'noopener');
+    };
     document.getElementById('downloadSingleBtn').onclick = () => {
       if (!lastPreviewUrl || !parsedRecords[activeIndex]) return;
       const r = parsedRecords[activeIndex];
