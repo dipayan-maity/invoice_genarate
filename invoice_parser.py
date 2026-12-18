@@ -303,15 +303,57 @@ def _build_column_map(headers: List[str]) -> dict[str, int]:
     return col_map
 
 
-def parse_csv_text(text: str, source_name: str = "input.csv") -> List[InvoiceRecord]:
-    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")))
-    rows = list(reader)
+def _is_header_row(row: List[str]) -> bool:
+    norm = {c.strip().upper() for c in row}
+    header_tokens = {
+        "CONSUMER ACCOUNT NUMBER", "CARD NUMBER", "PAYMENT TYPE",
+        "TRANSACTION TYPE", "TRANSACTION ID", "ORDER ID",
+        "CUSTOMER NAME", "MERCHANT", "DBA", "UNIT PRICE",
+    }
+    return len(norm & header_tokens) >= 2
+
+
+_DEFAULT_COL_MAP: dict[str, int] = {
+    "consumer_account": 0,
+    "date_time": 1,
+    "payment_type": 2,
+    "transaction_type": 3,
+    "source_code": 4,
+    "auth_number": 5,
+    "entry_mode": 6,
+    "amount": 7,
+    "merchant": 8,
+    "dba": 9,
+    "merchant_address": 10,
+    "merchant_email": 11,
+    "merchant_tel": 12,
+    "merchant_domain": 13,
+    "transaction_id": 14,
+    "order_id": 15,
+    "customer_name": 16,
+    "customer_email": 17,
+    "customer_tel": 18,
+    "customer_address": 19,
+    "value": 20,
+    "product": 21,
+    "quantity": 22,
+    "unit_price": 23,
+}
+
+
+def parse_csv_text(text: str, source_name: str = "input.csv", delimiter: str = ",") -> List[InvoiceRecord]:
+    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")), delimiter=delimiter)
+    rows = [r for r in reader if any(c.strip() for c in r)]
     if not rows:
         return []
-    headers = rows[0]
-    col_map = _build_column_map(headers)
+    if _is_header_row(rows[0]):
+        col_map = _build_column_map(rows[0])
+        data_rows = rows[1:]
+    else:
+        col_map = dict(_DEFAULT_COL_MAP)
+        data_rows = rows
     records: List[InvoiceRecord] = []
-    for idx, row in enumerate(rows[1:], start=1):
+    for idx, row in enumerate(data_rows, start=1):
         rec = _row_to_record(row, idx, source_name, col_map)
         if rec is not None:
             records.append(rec)
@@ -356,12 +398,25 @@ def _clean_domain(line: str) -> str:
 
 def parse_plain_text(text: str, source_name: str = "pasted_text.txt") -> List[InvoiceRecord]:
     """
-    Parse one or more SecondSwype/portal plain-text order blocks into InvoiceRecord objects.
-    Supports blocks starting with 'Order ID ...'.
+    Parse pasted plain-text order blocks ('Order ID ...') OR pasted CSV / TSV rows
+    (both with headers and headerless 24-column exports) into InvoiceRecord objects.
     """
-    cleaned = text.replace("\r\n", "\n").strip()
+    cleaned = text.replace("\r\n", "\n").lstrip("\ufeff").strip()
     if not cleaned:
         return []
+
+    # Detect pasted CSV or Excel/Sheets TSV rows (when not a structured "Order ID ..." plain-text block)
+    if not re.search(r"(?im)^\s*Customer\s*Details\b", cleaned) and not re.search(r"(?im)^\s*Seller\s*Info\b", cleaned):
+        for delim in ("\t", ","):
+            if delim in cleaned:
+                try:
+                    probe_rows = [r for r in csv.reader(io.StringIO(cleaned), delimiter=delim) if any(c.strip() for c in r)]
+                    if probe_rows and len(probe_rows[0]) >= 14:
+                        recs = parse_csv_text(cleaned, source_name=source_name, delimiter=delim)
+                        if recs:
+                            return recs
+                except Exception:
+                    pass
 
     # Split into separate order blocks wherever a line begins with "Order ID"
     blocks = re.split(r"(?im)(?=^\s*Order\s*ID\b)", cleaned)

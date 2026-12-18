@@ -158,8 +158,8 @@
     <div id="pastePanel" style="display:none;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px 18px;margin-bottom:18px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <div>
-          <strong style="font-size:14px;">Paste Client Plain Text Orders</strong>
-          <div class="sub">Paste 1 or multiple orders (Order ID, Transaction ID, Customer Details, Seller Info, Order Details)</div>
+          <strong style="font-size:14px;">Paste Client Orders (Plain Text or CSV / Excel Rows)</strong>
+          <div class="sub">Paste plain-text order blocks OR raw CSV / spreadsheet rows (with or without headers)</div>
         </div>
         <div style="display:flex;gap:8px;">
           <button class="secondary" id="clearPasteBtn" style="padding:7px 12px;font-size:12.5px;">Clear</button>
@@ -361,7 +361,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       setTimeout(() => { t.style.display = 'none'; }, 3500);
     }
 
-    function parseCsvRows(text) {
+    function parseCsvRows(text, delim = ',') {
       const clean = text.replace(/^\uFEFF/, '');
       const rows = [];
       let row = [], cell = '', inQuotes = false;
@@ -373,7 +373,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
           else { cell += ch; }
         } else {
           if (ch === '"') { inQuotes = true; }
-          else if (ch === ',') { row.push(cell); cell = ''; }
+          else if (ch === delim) { row.push(cell); cell = ''; }
           else if (ch === '\r' && nxt === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; }
           else if (ch === '\n' || ch === '\r') { row.push(cell); rows.push(row); row = []; cell = ''; }
           else { cell += ch; }
@@ -399,42 +399,68 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       return String(raw || '').split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').replace(/^,\s*/, '').trim()).filter(Boolean);
     }
 
-    function parseRecords(files) {
+    const HEADER_TOKENS = new Set([
+      'CONSUMER ACCOUNT NUMBER', 'CARD NUMBER', 'PAYMENT TYPE',
+      'TRANSACTION TYPE', 'TRANSACTION ID', 'ORDER ID',
+      'CUSTOMER NAME', 'MERCHANT', 'DBA', 'UNIT PRICE'
+    ]);
+    const DEFAULT_CSV_MAP = {
+      acct: 0, dt: 1, ptype: 2, ttype: 3, src: 4, auth: 5, entry: 6, amt: 7,
+      merch: 8, dba: 9, mAddr: 10, mEmail: 11, mTel: 12, mDom: 13,
+      txn: 14, ord: 15, cname: 16, cEmail: 17, cTel: 18, cAddr: 19,
+      val: 20, prod: 21, qty: 22, uprice: 23,
+    };
+
+    function isHeaderRow(row) {
+      let hits = 0;
+      for (const c of row) if (HEADER_TOKENS.has(c.trim().toUpperCase())) hits++;
+      return hits >= 2;
+    }
+
+    function parseRecords(files, delim = ',') {
       const out = [];
       for (const f of files) {
-        const rows = parseCsvRows(f.content);
-        if (rows.length < 2) continue;
-        const headers = rows[0].map(h => h.trim().toUpperCase());
-        const find = (cands, after = -1) => headers.findIndex((h, idx) => idx > after && cands.includes(h));
-        const dbaPos = find(['DBA', 'BRAND']) >= 0 ? find(['DBA', 'BRAND']) : 9;
-        const custPos = find(['CUSTOMER NAME', 'CUSTOMER', 'BILL TO']) >= 0 ? find(['CUSTOMER NAME', 'CUSTOMER', 'BILL TO']) : 16;
-        const map = {
-          acct: find(['CONSUMER ACCOUNT NUMBER', 'CARD NUMBER', 'ACCOUNT NUMBER']),
-          dt: find(['DATE/TIME', 'DATE', 'TRANSACTION DATE']),
-          ptype: find(['PAYMENT TYPE', 'CARD TYPE']),
-          ttype: find(['TRANSACTION TYPE']),
-          src: find(['SOURCE CODE']),
-          auth: find(['AUTH NUMBER', 'AUTH CODE']),
-          entry: find(['ENTRY MODE']),
-          amt: find(['AMOUNT', 'TOTAL']),
-          merch: find(['MERCHANT']),
-          dba: dbaPos,
-          mAddr: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'ADDRESS'),
-          mEmail: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'EMAIL'),
-          mTel: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'TEL'),
-          mDom: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'DOMAIN'),
-          txn: find(['TRANSACTION ID', 'TXN ID']),
-          ord: find(['ORDER ID', 'INVOICE ID']),
-          cname: custPos,
-          cEmail: headers.findIndex((h, i) => i > custPos && h === 'EMAIL'),
-          cTel: headers.findIndex((h, i) => i > custPos && h === 'TEL'),
-          cAddr: headers.findIndex((h, i) => i > custPos && h === 'ADDRESS'),
-          val: find(['VALUE'], custPos),
-          prod: find(['PRODUCT', 'ITEM', 'DESCRIPTION'], custPos),
-          qty: find(['QUANTITY', 'QTY'], custPos),
-          uprice: find(['UNIT PRICE', 'PRICE'], custPos),
-        };
-        for (let r = 1; r < rows.length; r++) {
+        const rows = parseCsvRows(f.content, f.delim || delim);
+        if (!rows.length) continue;
+        let map, startRow;
+        if (isHeaderRow(rows[0])) {
+          const headers = rows[0].map(h => h.trim().toUpperCase());
+          const find = (cands, after = -1) => headers.findIndex((h, idx) => idx > after && cands.includes(h));
+          const dbaPos = find(['DBA', 'BRAND']) >= 0 ? find(['DBA', 'BRAND']) : 9;
+          const custPos = find(['CUSTOMER NAME', 'CUSTOMER', 'BILL TO']) >= 0 ? find(['CUSTOMER NAME', 'CUSTOMER', 'BILL TO']) : 16;
+          map = {
+            acct: find(['CONSUMER ACCOUNT NUMBER', 'CARD NUMBER', 'ACCOUNT NUMBER']),
+            dt: find(['DATE/TIME', 'DATE', 'TRANSACTION DATE']),
+            ptype: find(['PAYMENT TYPE', 'CARD TYPE']),
+            ttype: find(['TRANSACTION TYPE']),
+            src: find(['SOURCE CODE']),
+            auth: find(['AUTH NUMBER', 'AUTH CODE']),
+            entry: find(['ENTRY MODE']),
+            amt: find(['AMOUNT', 'TOTAL']),
+            merch: find(['MERCHANT']),
+            dba: dbaPos,
+            mAddr: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'ADDRESS'),
+            mEmail: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'EMAIL'),
+            mTel: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'TEL'),
+            mDom: headers.findIndex((h, i) => i > dbaPos && i < custPos && h === 'DOMAIN'),
+            txn: find(['TRANSACTION ID', 'TXN ID']),
+            ord: find(['ORDER ID', 'INVOICE ID']),
+            cname: custPos,
+            cEmail: headers.findIndex((h, i) => i > custPos && h === 'EMAIL'),
+            cTel: headers.findIndex((h, i) => i > custPos && h === 'TEL'),
+            cAddr: headers.findIndex((h, i) => i > custPos && h === 'ADDRESS'),
+            val: find(['VALUE'], custPos),
+            prod: find(['PRODUCT', 'ITEM', 'DESCRIPTION'], custPos),
+            qty: find(['QUANTITY', 'QTY'], custPos),
+            uprice: find(['UNIT PRICE', 'PRICE'], custPos),
+          };
+          startRow = 1;
+        } else {
+          if (rows[0].length < 14) continue;
+          map = DEFAULT_CSV_MAP;
+          startRow = 0;
+        }
+        for (let r = startRow; r < rows.length; r++) {
           const row = rows[r];
           const g = (idx, def = '') => (idx >= 0 && idx < row.length) ? row[idx].trim() : def;
           const pcode = g(map.ptype).toUpperCase();
@@ -481,8 +507,19 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
     }
 
     function parsePlainTextOrders(text) {
-      const cleaned = String(text || '').replace(/\r\n/g, '\n').trim();
+      const cleaned = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
       if (!cleaned) return [];
+      if (!/^[ \t]*Customer\s*Details\b/im.test(cleaned) && !/^[ \t]*Seller\s*Info\b/im.test(cleaned)) {
+        for (const delim of ['\t', ',']) {
+          if (cleaned.includes(delim)) {
+            const probe = parseCsvRows(cleaned, delim);
+            if (probe.length && probe[0].length >= 14) {
+              const recs = parseRecords([{ name: 'pasted.csv', content: cleaned, delim }]);
+              if (recs.length) return recs;
+            }
+          }
+        }
+      }
       const blocks = cleaned.split(/(?=^[ \t]*Order\s*ID\b)/im);
       const out = [];
       for (const blk of blocks) {
@@ -1372,7 +1409,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       const txt = document.getElementById('pasteInput').value.trim();
       if (!txt) { showToast('Paste order text first'); return; }
       const recs = parsePlainTextOrders(txt);
-      if (!recs.length) { showToast('Could not detect any Order ID block'); return; }
+      if (!recs.length) { showToast('Could not detect any Order ID block or CSV rows'); return; }
       applyParsedRecords(recs, `Pasted Text (${recs.length} order${recs.length > 1 ? 's' : ''})`);
       document.getElementById('pastePanel').style.display = 'none';
       showToast(`Loaded ${recs.length} order(s) from pasted text!`);
