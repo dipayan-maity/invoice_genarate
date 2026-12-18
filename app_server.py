@@ -31,6 +31,7 @@ from themes import THEMES
 APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
 SAMPLE_DIR = APP_DIR / "sample_data"
+DEMO_DIR = APP_DIR / "demo"
 OUTPUT_DIR = APP_DIR / "output"
 LOGOS_DIR = APP_DIR / "logos"
 
@@ -82,8 +83,9 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/sample":
             files_payload: List[Dict[str, str]] = []
-            if SAMPLE_DIR.exists():
-                for csv_path in sorted(SAMPLE_DIR.glob("*.csv")):
+            source_dir = SAMPLE_DIR if (SAMPLE_DIR.exists() and any(SAMPLE_DIR.glob("*.csv"))) else DEMO_DIR
+            if source_dir.exists():
+                for csv_path in sorted(source_dir.glob("*.csv")):
                     files_payload.append({
                         "name": csv_path.name,
                         "content": csv_path.read_text(encoding="utf-8-sig", errors="replace"),
@@ -286,16 +288,19 @@ def _mirror_to_output(generated: List[tuple[str, Path]], records: List[InvoiceRe
 
 
 def main() -> None:
+    default_port = int(os.environ.get("PORT", "8765"))
+    default_host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
     parser = argparse.ArgumentParser(description="Start the Invoice PDF Studio web UI.")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default=default_host)
+    parser.add_argument("--port", type=int, default=default_port)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), StudioHandler)
-    url = f"http://127.0.0.1:{args.port}"
+    server = ThreadingHTTPServer((args.host, args.port), StudioHandler)
+    url = f"http://{args.host}:{args.port}"
     print(f"Invoice PDF Studio running at {url}")
-    if not args.no_browser:
-        webbrowser.open(url)
+    if not args.no_browser and "PORT" not in os.environ:
+        webbrowser.open(f"http://127.0.0.1:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

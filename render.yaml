@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: invoice-pdf-studio
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app_server.py --no-browser
