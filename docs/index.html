@@ -192,7 +192,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
     let parsedRecords = [];
     let detectedBrands = [];
     let activeIndex = 0;
-    let logoByBrand = {}; // { brand: { origDataUrl, origW, origH, whiteDataUrl, whiteW, whiteH } }
+    let logoByBrand = {};
     let lastPreviewUrl = null;
 
     function showToast(msg) {
@@ -367,23 +367,104 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       });
     }
 
+    function drawSproutCrown(doc, cx, cy, theme) {
+      doc.setFillColor(theme.accent);
+      doc.moveTo(cx, cy).curveTo(cx - 5, cy - 8, cx - 4, cy - 16, cx, cy - 20).curveTo(cx + 4, cy - 16, cx + 5, cy - 8, cx, cy).close().fill();
+      doc.setFillColor(theme.primaryDark);
+      doc.moveTo(cx - 2, cy).curveTo(cx - 10, cy - 2, cx - 14, cy - 9, cx - 14, cy - 14).curveTo(cx - 8, cy - 13, cx - 4, cy - 8, cx - 2, cy).close().fill();
+      doc.moveTo(cx + 2, cy).curveTo(cx + 10, cy - 2, cx + 14, cy - 9, cx + 14, cy - 14).curveTo(cx + 8, cy - 13, cx + 4, cy - 8, cx + 2, cy).close().fill();
+    }
+
+    function drawIcon(doc, kind, x, y, color, s = 11) {
+      doc.setDrawColor(color); doc.setFillColor(color); doc.setLineWidth(1.0);
+      if (kind === 'mail') {
+        doc.roundedRect(x, y + s * 0.14, s, s * 0.72, 1.5, 1.5, 'F');
+        doc.setDrawColor('#FFFFFF'); doc.setLineWidth(0.9);
+        doc.line(x + 1, y + s * 0.22, x + s * 0.5, y + s * 0.56);
+        doc.line(x + s * 0.5, y + s * 0.56, x + s - 1, y + s * 0.22);
+      } else if (kind === 'phone') {
+        doc.roundedRect(x + s * 0.22, y + 1, s * 0.56, s - 2, 1.8, 1.8, 'F');
+        doc.setDrawColor('#FFFFFF'); doc.line(x + s * 0.38, y + s - 2.5, x + s * 0.62, y + s - 2.5);
+      } else if (kind === 'globe') {
+        doc.circle(x + s * 0.5, y + s * 0.5, s * 0.43, 'S');
+        doc.ellipse(x + s * 0.5, y + s * 0.5, s * 0.22, s * 0.43, 'S');
+        doc.line(x + s * 0.07, y + s * 0.5, x + s * 0.93, y + s * 0.5);
+      } else if (kind === 'doc') {
+        doc.roundedRect(x + 1.5, y + 1, s - 3, s - 2, 1.2, 1.2, 'S');
+        doc.line(x + 3.5, y + s * 0.34, x + s - 3.5, y + s * 0.34);
+        doc.line(x + 3.5, y + s * 0.54, x + s - 3.5, y + s * 0.54);
+        doc.line(x + 3.5, y + s * 0.74, x + s * 0.68, y + s * 0.74);
+      } else if (kind === 'cart') {
+        doc.line(x + 1, y + s * 0.18, x + s * 0.24, y + s * 0.18);
+        doc.line(x + s * 0.24, y + s * 0.18, x + s * 0.36, y + s * 0.68);
+        doc.line(x + s * 0.36, y + s * 0.68, x + s * 0.86, y + s * 0.68);
+        doc.line(x + s * 0.86, y + s * 0.68, x + s * 0.94, y + s * 0.32);
+        doc.line(x + s * 0.94, y + s * 0.32, x + s * 0.28, y + s * 0.32);
+        doc.circle(x + s * 0.42, y + s * 0.85, 1.1, 'F');
+        doc.circle(x + s * 0.78, y + s * 0.85, 1.1, 'F');
+      } else if (kind === 'calendar') {
+        doc.roundedRect(x + 1, y + s * 0.22, s - 2, s * 0.74, 1.2, 1.2, 'S');
+        doc.line(x + 1, y + s * 0.42, x + s - 1, y + s * 0.42);
+        doc.line(x + s * 0.32, y + 1, x + s * 0.32, y + s * 0.24);
+        doc.line(x + s * 0.68, y + 1, x + s * 0.68, y + s * 0.24);
+      } else if (kind === 'card') {
+        doc.roundedRect(x + 1, y + s * 0.16, s - 2, s * 0.68, 1.5, 1.5, 'S');
+        doc.rect(x + 1, y + s * 0.32, s - 2, s * 0.14, 'F');
+      } else if (kind === 'user') {
+        doc.circle(x + s * 0.5, y + s * 0.32, s * 0.20, 'S');
+        doc.moveTo(x + s * 0.16, y + s * 0.88).curveTo(x + s * 0.20, y + s * 0.58, x + s * 0.80, y + s * 0.58, x + s * 0.84, y + s * 0.88).stroke();
+      } else if (kind === 'store') {
+        doc.rect(x + 1.5, y + s * 0.38, s - 3, s * 0.52, 'S');
+        doc.moveTo(x + 1, y + s * 0.38).lineTo(x + s * 0.22, y + s * 0.12).lineTo(x + s * 0.78, y + s * 0.12).lineTo(x + s - 1, y + s * 0.38).close().stroke();
+      } else if (kind === 'pin') {
+        doc.circle(x + s * 0.5, y + s * 0.36, s * 0.27, 'F');
+        doc.moveTo(x + s * 0.24, y + s * 0.48).lineTo(x + s * 0.5, y + s * 0.94).lineTo(x + s * 0.76, y + s * 0.48).close().fill();
+        doc.setFillColor('#FFFFFF'); doc.circle(x + s * 0.5, y + s * 0.36, s * 0.10, 'F');
+      } else if (kind === 'clipboard') {
+        doc.roundedRect(x + 1.5, y + s * 0.16, s - 3, s * 0.80, 1.5, 1.5, 'S');
+        doc.roundedRect(x + s * 0.32, y + s * 0.06, s * 0.36, s * 0.16, 1, 1, 'FD');
+        doc.line(x + 3.5, y + s * 0.46, x + s - 3.5, y + s * 0.46);
+        doc.line(x + 3.5, y + s * 0.66, x + s - 3.5, y + s * 0.66);
+      } else if (kind === 'cube') {
+        doc.roundedRect(x + 1.2, y + 1.2, s - 2.4, s - 2.4, 1.4, 1.4, 'S');
+        doc.line(x + 1.2, y + s * 0.38, x + s - 1.2, y + s * 0.38);
+        doc.line(x + s * 0.5, y + s * 0.38, x + s * 0.5, y + s - 1.2);
+      } else if (kind === 'shield') {
+        doc.moveTo(x + s * 0.5, y + s * 0.06).lineTo(x + s * 0.88, y + s * 0.24).lineTo(x + s * 0.82, y + s * 0.66)
+           .lineTo(x + s * 0.5, y + s * 0.92).lineTo(x + s * 0.18, y + s * 0.66).lineTo(x + s * 0.12, y + s * 0.24).close().stroke();
+        doc.line(x + s * 0.32, y + s * 0.52, x + s * 0.46, y + s * 0.66);
+        doc.line(x + s * 0.46, y + s * 0.66, x + s * 0.70, y + s * 0.38);
+      } else if (kind === 'lock') {
+        doc.roundedRect(x + s * 0.18, y + s * 0.38, s * 0.64, s * 0.50, 1.5, 1.5, 'S');
+        doc.moveTo(x + s * 0.30, y + s * 0.38).curveTo(x + s * 0.30, y + s * 0.08, x + s * 0.70, y + s * 0.08, x + s * 0.70, y + s * 0.38).stroke();
+      } else if (kind === 'headset') {
+        doc.moveTo(x + s * 0.16, y + s * 0.58).curveTo(x + s * 0.16, y + s * 0.06, x + s * 0.84, y + s * 0.06, x + s * 0.84, y + s * 0.58).stroke();
+        doc.roundedRect(x + s * 0.10, y + s * 0.46, s * 0.18, s * 0.30, 1.5, 1.5, 'S');
+        doc.roundedRect(x + s * 0.72, y + s * 0.46, s * 0.18, s * 0.30, 1.5, 1.5, 'S');
+      } else if (kind === 'leaf') {
+        doc.moveTo(x + 1, y + s - 2).curveTo(x + 3, y + s * 0.15, x + s * 0.78, y, x + s - 1, y + s * 0.10)
+           .curveTo(x + s * 0.85, y + s * 0.75, x + s * 0.35, y + s - 1, x + 1, y + s - 2).close().fill();
+      }
+    }
+
     function drawCardBadge(doc, code, x, y, w, h) {
-      doc.setFillColor('#FFFFFF'); doc.setDrawColor('#E5E7EB'); doc.setLineWidth(0.7);
-      doc.roundedRect(x, y, w, h, 3, 3, 'FD');
+      doc.setFillColor('#FFFFFF'); doc.setDrawColor('#E5E7EB'); doc.setLineWidth(0.75);
+      doc.roundedRect(x, y, w, h, 4, 4, 'FD');
       if (code === 'VI') {
-        doc.setTextColor('#1A1F71'); doc.setFont('helvetica', 'bold'); doc.setFontSize(h * 0.42);
-        doc.text('VISA', x + w / 2, y + h * 0.64, { align: 'center' });
+        doc.setTextColor('#1A1F71'); doc.setFont('helvetica', 'bold'); doc.setFontSize(h * 0.44);
+        doc.text('VISA', x + w / 2, y + h * 0.66, { align: 'center' });
       } else if (code === 'MC') {
-        const r = h * 0.28, cy = y + h / 2;
-        doc.setFillColor('#EB001B'); doc.circle(x + w / 2 - r * 0.5, cy, r, 'F');
-        doc.setFillColor('#F79E1B'); doc.circle(x + w / 2 + r * 0.5, cy, r, 'F');
+        const r = h * 0.30, cy = y + h / 2;
+        doc.setFillColor('#EB001B'); doc.circle(x + w / 2 - r * 0.55, cy, r, 'F');
+        doc.setFillColor('#F79E1B'); doc.circle(x + w / 2 + r * 0.55, cy, r, 'F');
       } else if (code === 'AX' || code === 'AMEX') {
         doc.setTextColor('#006FCF'); doc.setFont('helvetica', 'bold'); doc.setFontSize(h * 0.25);
-        doc.text('AMERICAN', x + w / 2, y + h * 0.44, { align: 'center' });
-        doc.text('EXPRESS', x + w / 2, y + h * 0.74, { align: 'center' });
+        doc.text('AMERICAN', x + w / 2, y + h * 0.45, { align: 'center' });
+        doc.text('EXPRESS', x + w / 2, y + h * 0.75, { align: 'center' });
       } else if (code === 'DI' || code === 'DS') {
-        doc.setTextColor('#111827'); doc.setFont('helvetica', 'bold'); doc.setFontSize(h * 0.26);
+        doc.setTextColor('#111827'); doc.setFont('helvetica', 'bold'); doc.setFontSize(h * 0.27);
         doc.text('DISCOVER', x + w / 2, y + h * 0.60, { align: 'center' });
+        doc.setFillColor('#F36F21'); doc.circle(x + w * 0.545, y + h * 0.52, h * 0.11, 'F');
       }
     }
 
@@ -393,42 +474,62 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       const logo = logoByBrand[rec.dbaName] || null;
       const fmt = n => `$${Number(n).toFixed(2)}`;
 
-      // White page + subtle top-right accent corner
+      // White background + smooth top-right 3-layer Bezier waves
       doc.setFillColor('#FFFFFF'); doc.rect(0, 0, W, H, 'F');
-      doc.setFillColor(theme.waveLight); doc.triangle(W * 0.55, 0, W, 0, W, 92, 'F');
-      doc.setFillColor(theme.waveMid); doc.triangle(W * 0.72, 0, W, 0, W, 62, 'F');
+      doc.setFillColor(theme.waveLight);
+      doc.moveTo(W * 0.50, 0).curveTo(W * 0.64, 42, W * 0.78, 48, W, 96).lineTo(W, 0).close().fill();
+      doc.setFillColor(theme.waveMid);
+      doc.moveTo(W * 0.65, 0).curveTo(W * 0.74, 28, W * 0.86, 36, W, 72).lineTo(W, 0).close().fill();
+      doc.setFillColor(theme.waveAccent);
+      doc.moveTo(W * 0.77, 0).curveTo(W * 0.84, 18, W * 0.92, 24, W, 48).lineTo(W, 0).close().fill();
 
-      // 1. Header Logo / Brand + Contact Info
+      // 1. Header Logo / Brand + Contact Stack
       const divX = 248;
       if (logo) {
         const s = Math.min(196 / logo.origW, 56 / logo.origH);
-        doc.addImage(logo.origDataUrl, 'PNG', mx, 24, logo.origW * s, logo.origH * s);
+        const lw = logo.origW * s, lh = logo.origH * s;
+        doc.addImage(logo.origDataUrl, 'PNG', mx, 26 + (56 - lh) / 2, lw, lh);
       } else {
         const words = rec.dbaName.split(/\s+/);
         const topLine = words.length >= 3 ? words.slice(0, 2).join(' ') : words[0];
         const botLine = words.length >= 3 ? words.slice(2).join(' ').toUpperCase() : words.slice(1).join(' ').toUpperCase();
-        doc.setTextColor(theme.accent); doc.setFont('helvetica', 'bold'); doc.setFontSize(19);
-        doc.text(topLine, mx, 52);
+        let topSz = 20;
+        doc.setFont('helvetica', 'bold');
+        while (topSz > 13 && doc.getStringUnitWidth(topLine) * topSz > 200) topSz -= 0.5;
+        doc.setTextColor(theme.accent); doc.setFontSize(topSz);
+        doc.text(topLine, mx, 60);
+        const topW = doc.getStringUnitWidth(topLine) * topSz;
+        drawSproutCrown(doc, mx + topW * 0.62, 42, theme);
         if (botLine) {
           doc.setTextColor(theme.textMain); doc.setFontSize(12);
-          doc.text(botLine, mx + 12, 68);
+          doc.text(botLine, mx + 18, 76);
         }
       }
 
-      doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.9); doc.line(divX, 28, divX, 78);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.2); doc.setTextColor(theme.textMain);
-      let cy = 38;
-      for (const txt of [rec.merchantEmail, rec.merchantTel, rec.merchantDomain].filter(Boolean)) {
-        doc.setFillColor(theme.accent); doc.circle(divX + 18, cy - 3, 2.5, 'F');
-        doc.text(txt, divX + 26, cy);
-        cy += 17;
+      doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.9); doc.line(divX, 34, divX, 84);
+      const cx = divX + 16;
+      let cy = 42;
+      for (const [ik, txt] of [['mail', rec.merchantEmail], ['phone', rec.merchantTel], ['globe', rec.merchantDomain]]) {
+        if (!txt) continue;
+        drawIcon(doc, ik, cx, cy - 9, theme.accent, 11);
+        doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'normal'); doc.setFontSize(9.2);
+        doc.text(txt, cx + 16, cy);
+        if (ik === 'globe') {
+          const tw = doc.getStringUnitWidth(txt) * 9.2;
+          doc.link(cx + 16, cy - 9, tw, 12, { url: txt.startsWith('http') ? txt : `https://${txt}` });
+        }
+        cy += 17.5;
       }
 
-      // 2. Curved Banner
-      const banY = 98, banH = 48;
+      // 2. Curved S-Wave Banner
+      const banY = 98, banH = 48, banBot = banY + banH;
       doc.setFillColor(theme.accentSoft); doc.rect(0, banY, W, banH, 'F');
-      doc.setFillColor(theme.bannerMid); doc.rect(0, banY, W * 0.72, banH, 'F');
-      doc.setFillColor(theme.primaryDark); doc.rect(0, banY, W * 0.68, banH, 'F');
+      doc.setFillColor(theme.bannerMid);
+      doc.moveTo(0, banBot).lineTo(0, banY).lineTo(W * 0.72, banY)
+         .curveTo(W * 0.76, banY + 16, W * 0.73, banBot - 10, W * 0.69, banBot).close().fill();
+      doc.setFillColor(theme.primaryDark);
+      doc.moveTo(0, banBot).lineTo(0, banY).lineTo(W * 0.69, banY)
+         .curveTo(W * 0.73, banY + 16, W * 0.70, banBot - 10, W * 0.66, banBot).close().fill();
 
       doc.setTextColor('#FFFFFF'); doc.setFont('helvetica', 'bold'); doc.setFontSize(16.5);
       doc.text('Transaction Invoice', mx, banY + 24);
@@ -438,77 +539,112 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       doc.text('I N V O I C E', rx - 16, banY + 29, { align: 'right' });
 
       // 3. 4-Col Metadata Strip
-      const stripY = banY + banH + 14, stripH = 40;
+      const stripY = banBot + 14, stripH = 40;
       doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.85);
       doc.roundedRect(mx, stripY, cw, stripH, 7, 7, 'FD');
       const cols = [
-        ['Transaction ID', rec.transactionId || '—', 128],
-        ['Order ID', rec.orderId || '—', 104],
-        ['Date & Time', rec.dateRaw || '—', 140],
-        ['Payment Type', rec.paymentCode ? `${rec.paymentBrand} (${rec.paymentCode})` : rec.paymentBrand, cw - 372]
+        ['doc', 'Transaction ID', rec.transactionId || '—', 128],
+        ['cart', 'Order ID', rec.orderId || '—', 104],
+        ['calendar', 'Date & Time', rec.dateRaw || '—', 140],
+        ['card', 'Payment Type', rec.paymentCode ? `${rec.paymentBrand} (${rec.paymentCode})` : rec.paymentBrand, cw - 372]
       ];
       let sx = mx;
-      cols.forEach(([lbl, val, w], i) => {
-        if (i > 0) { doc.setDrawColor(theme.cardBorder); doc.line(sx, stripY + 7, sx, stripY + stripH - 7); }
+      cols.forEach(([ik, lbl, val, w], i) => {
+        if (i > 0) { doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.7); doc.line(sx, stripY + 7, sx, stripY + stripH - 7); }
+        drawIcon(doc, ik, sx + 9, stripY + 13.5, theme.accent, 12.5);
         doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8);
-        doc.text(lbl, sx + 14, stripY + 14);
-        doc.setTextColor('#111827'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.2);
-        doc.text(String(val).slice(0, 22), sx + 14, stripY + 29);
-        if (i === 3 && rec.paymentCode) drawCardBadge(doc, rec.paymentCode, sx + w - 38, stripY + 10, 30, 20);
+        doc.text(lbl, sx + 26, stripY + 14);
+        let vsz = i < 2 ? 8.4 : 8.0;
+        const maxVw = w - (i === 3 ? 64 : 30);
+        doc.setFont('helvetica', 'bold');
+        while (vsz > 6.5 && doc.getStringUnitWidth(String(val)) * vsz > maxVw) vsz -= 0.4;
+        doc.setTextColor('#111827'); doc.setFontSize(vsz);
+        doc.text(String(val), sx + 26, stripY + 29);
+        if (i === 3 && rec.paymentCode) drawCardBadge(doc, rec.paymentCode, sx + w - 36, stripY + 10, 30, 20);
         sx += w;
       });
 
       // 4. Customer & Merchant Cards
       const cardsY = stripY + stripH + 14, gap = 14, cardW = (cw - gap) / 2, hdrH = 26, cardsH = 144;
-      const drawCard = (x, title) => {
-        doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.roundedRect(x, cardsY, cardW, cardsH, 7, 7, 'FD');
+      const drawCard = (x, title, ik) => {
+        doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.9);
+        doc.roundedRect(x, cardsY, cardW, cardsH, 7, 7, 'FD');
         doc.setFillColor(theme.accentSoft); doc.roundedRect(x, cardsY, cardW, hdrH, 7, 7, 'F');
         doc.rect(x, cardsY + hdrH - 7, cardW, 7, 'F');
         doc.setDrawColor(theme.cardBorder); doc.roundedRect(x, cardsY, cardW, cardsH, 7, 7, 'S');
         doc.line(x, cardsY + hdrH, x + cardW, cardsY + hdrH);
+        drawIcon(doc, ik, x + 12, cardsY + 7, theme.primaryDark, 12);
         doc.setTextColor(theme.primaryDark); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.2);
-        doc.text(title, x + 14, cardsY + 17);
+        doc.text(title, x + 29, cardsY + 17);
       };
 
-      drawCard(mx, 'Customer Information');
+      drawCard(mx, 'Customer Information', 'user');
       const addr1 = rec.customerAddressLines.length ? rec.customerAddressLines.join(', ') : '—';
-      const custRows = [['Name:', rec.customerName], ['Email:', rec.customerEmail || '—'], ['Phone:', rec.customerTel || '—'], ['Address:', addr1]];
+      const custRows = [['Name:', rec.customerName, null], ['Email:', rec.customerEmail || '—', null], ['Phone:', rec.customerTel || '—', null], ['Address:', addr1, 'pin']];
       const cStep = (cardsH - hdrH) / custRows.length;
-      custRows.forEach(([l, v], idx) => {
+      custRows.forEach(([l, v, ik], idx) => {
         const y0 = cardsY + hdrH + idx * cStep;
-        if (idx < custRows.length - 1) { doc.setDrawColor(theme.rowLine); doc.line(mx + 12, y0 + cStep, mx + cardW - 12, y0 + cStep); }
+        if (idx < custRows.length - 1) { doc.setDrawColor(theme.rowLine); doc.setLineWidth(0.6); doc.line(mx + 12, y0 + cStep, mx + cardW - 12, y0 + cStep); }
+        const ty = y0 + cStep / 2 + 3;
         doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.4);
-        doc.text(l, mx + 12, y0 + cStep / 2 + 3);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.0);
-        const lines = doc.splitTextToSize(v, cardW - 76).slice(0, 2);
-        doc.text(lines, mx + 64, lines.length > 1 ? y0 + 12 : y0 + cStep / 2 + 3);
+        doc.text(l, mx + 12, ty);
+        let vx = mx + 64;
+        if (ik === 'pin') { drawIcon(doc, 'pin', vx, ty - 8, theme.accent, 9.8); vx += 13; }
+        const maxVw = mx + cardW - 10 - vx;
+        let vsz = 8.4;
+        doc.setFont('helvetica', 'normal');
+        while (vsz > 6.8 && doc.getStringUnitWidth(v) * vsz > maxVw) vsz -= 0.3;
+        if (doc.getStringUnitWidth(v) * vsz <= maxVw) {
+          doc.setFontSize(vsz); doc.text(v, vx, ty);
+        } else {
+          doc.setFontSize(7.8);
+          doc.text(doc.splitTextToSize(v, maxVw).slice(0, 2), vx, y0 + 11.5);
+        }
       });
 
-      const rightCardX = mx + cardW + gap;
-      drawCard(rightCardX, 'Merchant Information');
+      const rxCard = mx + cardW + gap;
+      drawCard(rxCard, 'Merchant Information', 'store');
       const merchRows = [
-        ['Merchant:', rec.merchantName], ['DBA:', rec.dbaName], ['Address:', rec.merchantAddress || '—'],
-        ['Email:', rec.merchantEmail || '—'], ['Phone:', rec.merchantTel || '—'], ['Website:', rec.merchantDomain || '—']
+        ['Merchant:', rec.merchantName, null], ['DBA:', rec.dbaName, null], ['Address:', rec.merchantAddress || '—', 'pin'],
+        ['Email:', rec.merchantEmail || '—', null], ['Phone:', rec.merchantTel || '—', null], ['Website:', rec.merchantDomain || '—', 'globe']
       ];
       const mStep = (cardsH - hdrH) / merchRows.length;
-      merchRows.forEach(([l, v], idx) => {
+      merchRows.forEach(([l, v, ik], idx) => {
         const y0 = cardsY + hdrH + idx * mStep;
-        if (idx < merchRows.length - 1) { doc.setDrawColor(theme.rowLine); doc.line(rightCardX + 12, y0 + mStep, rightCardX + cardW - 12, y0 + mStep); }
+        if (idx < merchRows.length - 1) { doc.setDrawColor(theme.rowLine); doc.setLineWidth(0.6); doc.line(rxCard + 12, y0 + mStep, rxCard + cardW - 12, y0 + mStep); }
+        const ty = y0 + mStep / 2 + 3;
         doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.2);
-        doc.text(l, rightCardX + 12, y0 + mStep / 2 + 3);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8);
-        doc.setTextColor(l === 'Website:' ? theme.primaryDark : theme.textMain);
-        doc.text(doc.splitTextToSize(v, cardW - 76)[0] || '—', rightCardX + 64, y0 + mStep / 2 + 3);
+        doc.text(l, rxCard + 12, ty);
+        let vx = rxCard + 64;
+        if (ik) { drawIcon(doc, ik, vx, ty - 8, theme.accent, 9.5); vx += 13; }
+        const maxVw = rxCard + cardW - 10 - vx;
+        let vsz = 8.1;
+        doc.setFont('helvetica', ik === 'globe' ? 'bold' : 'normal');
+        while (vsz > 6.7 && doc.getStringUnitWidth(v) * vsz > maxVw) vsz -= 0.3;
+        doc.setFontSize(vsz);
+        if (ik === 'globe' && rec.merchantDomain) {
+          doc.setTextColor(theme.primaryDark);
+          doc.text(v, vx, ty);
+          const uw = doc.getStringUnitWidth(v) * vsz;
+          doc.setDrawColor(theme.primaryDark); doc.setLineWidth(0.55); doc.line(vx, ty + 1.5, vx + uw, ty + 1.5);
+          doc.link(vx, ty - 8, uw, 11, { url: v.startsWith('http') ? v : `https://${v}` });
+        } else {
+          doc.setTextColor(theme.textMain);
+          doc.text(doc.splitTextToSize(v, maxVw)[0] || '—', vx, ty);
+        }
       });
 
       // 5. Transaction Details Card
       const tdY = cardsY + cardsH + 14, rowH = 38, tdH = 30 + 24 + rowH + 68;
-      doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.roundedRect(mx, tdY, cw, tdH, 7, 7, 'FD');
+      doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.9);
+      doc.roundedRect(mx, tdY, cw, tdH, 7, 7, 'FD');
+      drawIcon(doc, 'clipboard', mx + 14, tdY + 9, theme.primaryDark, 12);
       doc.setTextColor(theme.primaryDark); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
-      doc.text('Transaction Details', mx + 16, tdY + 20);
+      doc.text('Transaction Details', mx + 31, tdY + 19);
 
       const itX = mx + 12, itW = cw - 24, itY = tdY + 30;
-      doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.roundedRect(itX, itY, itW, 24 + rowH, 5, 5, 'FD');
+      doc.setFillColor('#FFFFFF'); doc.setDrawColor(theme.cardBorder); doc.setLineWidth(0.75);
+      doc.roundedRect(itX, itY, itW, 24 + rowH, 5, 5, 'FD');
       doc.setFillColor(theme.tableHdr); doc.roundedRect(itX, itY, itW, 24, 5, 5, 'F');
       doc.rect(itX, itY + 17, itW, 7, 'F');
       doc.setTextColor('#FFFFFF'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.6);
@@ -516,9 +652,12 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       doc.text('Quantity', itX + 282, itY + 15.5, { align: 'center' });
       doc.text('Unit Price', itX + 374, itY + 15.5, { align: 'center' });
       doc.text('Subtotal', itX + 460, itY + 15.5, { align: 'center' });
+      doc.setDrawColor(theme.rowLine); doc.setLineWidth(0.6);
+      for (const vx of [itX + 240, itX + 324, itX + 418]) doc.line(vx, itY + 24, vx, itY + 24 + rowH);
 
+      drawIcon(doc, 'cube', itX + 12, itY + 36, theme.accent, 12);
       doc.setTextColor('#111827'); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.2);
-      doc.text(doc.splitTextToSize(rec.product, 220).slice(0, 2), itX + 14, itY + 46);
+      doc.text(doc.splitTextToSize(rec.product, 204).slice(0, 2), itX + 30, itY + 46);
       doc.setFont('helvetica', 'normal');
       doc.text(String(rec.quantity), itX + 282, itY + 46, { align: 'center' });
       doc.text(fmt(rec.unitPrice), itX + 374, itY + 46, { align: 'center' });
@@ -538,15 +677,16 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
 
       // 6. Transaction Approved Banner
       const appY = tdY + tdH + 14, appH = 58;
-      doc.setFillColor(theme.paidBg); doc.setDrawColor(theme.paidBorder); doc.roundedRect(mx, appY, cw, appH, 7, 7, 'FD');
-      doc.setFillColor(theme.accent); doc.circle(mx + 30, appY + appH / 2, 14, 'F');
-      doc.setDrawColor('#FFFFFF'); doc.setLineWidth(2.2);
+      doc.setFillColor(theme.paidBg); doc.setDrawColor(theme.paidBorder); doc.setLineWidth(0.9);
+      doc.roundedRect(mx, appY, cw, appH, 7, 7, 'FD');
+      doc.setFillColor(theme.accent); doc.circle(mx + 30, appY + appH / 2, 14.5, 'F');
+      doc.setDrawColor('#FFFFFF'); doc.setLineWidth(2.3);
       doc.line(mx + 24, appY + 29, mx + 28.5, appY + 33.5);
       doc.line(mx + 28.5, appY + 33.5, mx + 36.5, appY + 24.5);
       doc.setTextColor(theme.primaryDark); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
-      doc.text('Transaction Approved', mx + 54, appY + 26);
+      doc.text('Transaction Approved', mx + 56, appY + 26);
       doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-      doc.text('This transaction has been successfully processed.', mx + 54, appY + 41);
+      doc.text('This transaction has been successfully processed.', mx + 56, appY + 41);
       doc.setDrawColor(theme.paidBorder); doc.setLineWidth(0.9); doc.line(mx + 364, appY + 10, mx + 364, appY + appH - 10);
       const valCx = mx + 364 + (cw - 364) / 2;
       doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
@@ -560,48 +700,67 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       doc.roundedRect(mx, pmY, pmW, pmH, 7, 7, 'FD');
       doc.setFillColor('#FFFFFF'); doc.roundedRect(secX, pmY, secW, pmH, 7, 7, 'FD');
 
+      drawIcon(doc, 'card', mx + 14, pmY + 8, theme.accent, 12);
       doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
-      doc.text('Payment Method', mx + 14, pmY + 18);
+      doc.text('Payment Method', mx + 31, pmY + 17.5);
       if (['VI', 'MC', 'AX', 'AMEX', 'DI', 'DS'].includes(rec.paymentCode)) {
-        drawCardBadge(doc, rec.paymentCode, mx + 14, pmY + 30, 54, 28);
+        drawCardBadge(doc, rec.paymentCode, mx + 14, pmY + 34, 54, 28);
       }
       const ix = ['VI', 'MC', 'AX', 'AMEX', 'DI', 'DS'].includes(rec.paymentCode) ? mx + 78 : mx + 14;
       doc.setTextColor('#111827'); doc.setFontSize(8.8);
-      doc.text(`${rec.paymentBrand} (${rec.paymentCode})  •  ${rec.maskedAccount || '•••• ' + rec.cardLast4}`, ix, pmY + 38);
+      doc.text(`${rec.paymentBrand} (${rec.paymentCode})  •  ${rec.maskedAccount || '•••• ' + rec.cardLast4}`, ix, pmY + 39);
       doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.8);
-      doc.text(`Auth: ${rec.authNumber || '—'}  •  Entry: ${rec.entryMode || '—'}  •  Source: ${rec.sourceCode || '—'}`, ix, pmY + 51);
-      doc.text(`Type: ${rec.transactionType || '—'}`, ix, pmY + 63);
+      doc.text(`Auth: ${rec.authNumber || '—'}  •  Entry: ${rec.entryMode || '—'}  •  Source: ${rec.sourceCode || '—'}`, ix, pmY + 52);
+      doc.text(`Type: ${rec.transactionType || '—'}`, ix, pmY + 64);
 
+      drawIcon(doc, 'shield', secX + 14, pmY + 16, theme.primaryDark, 19);
       doc.setTextColor(theme.textMain); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
-      doc.text('Secure Payment', secX + 18, pmY + 28);
+      doc.text('Secure Payment', secX + 40, pmY + 26);
       doc.setTextColor(theme.textMuted); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.9);
-      doc.text('Your payment was processed', secX + 18, pmY + 42);
-      doc.text('safely and securely.', secX + 18, pmY + 54);
+      doc.text('Your payment was processed', secX + 40, pmY + 39);
+      doc.text('safely and securely.', secX + 40, pmY + 50);
 
-      // 8. Footer Banner
-      const fY = H - 84;
-      doc.setFillColor(theme.waveAccent); doc.rect(0, fY - 10, W, 94, 'F');
-      doc.setFillColor(theme.bannerMid); doc.rect(0, fY - 4, W, 88, 'F');
-      doc.setFillColor(theme.primaryDark); doc.rect(0, fY, W, 84, 'F');
+      // 8. 3-Layer Sweeping Curved Footer Banner
+      doc.setFillColor(theme.waveAccent);
+      doc.moveTo(0, H).lineTo(0, H - 92).curveTo(W * 0.25, H - 114, W * 0.60, H - 82, W, H - 108).lineTo(W, H).close().fill();
+      doc.setFillColor(theme.bannerMid);
+      doc.moveTo(0, H).lineTo(0, H - 82).curveTo(W * 0.30, H - 102, W * 0.68, H - 76, W, H - 96).lineTo(W, H).close().fill();
+      doc.setFillColor(theme.primaryDark);
+      doc.moveTo(0, H).lineTo(0, H - 74).curveTo(W * 0.32, H - 92, W * 0.68, H - 72, W, H - 88).lineTo(W, H).close().fill();
 
       const fcW = cw / 4;
       if (logo) {
         const s = Math.min(108 / logo.whiteW, 26 / logo.whiteH);
-        doc.addImage(logo.whiteDataUrl, 'PNG', mx + 4, fY + 18, logo.whiteW * s, logo.whiteH * s);
+        const lw = logo.whiteW * s, lh = logo.whiteH * s;
+        doc.addImage(logo.whiteDataUrl, 'PNG', mx + 4, H - 52 - lh / 2, lw, lh);
       } else {
+        const dWords = rec.dbaName.split(/\s+/);
+        const l1 = dWords.length > 2 ? dWords.slice(0, 2).join(' ') : (dWords[0] || 'Company');
+        const l2 = dWords.length > 2 ? dWords.slice(2).join(' ') : dWords.slice(1).join(' ');
+        drawIcon(doc, 'leaf', mx + 10, H - 59, '#FFFFFF', 15);
         doc.setTextColor('#FFFFFF'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.2);
-        doc.text(doc.splitTextToSize(rec.dbaName, 110).slice(0, 2), mx + 8, fY + 26);
-      }
-      [['Secure', 'Checkout'], ['PCI DSS', 'Compliant'], ['Customer Support', rec.merchantTel || rec.merchantEmail]].forEach(([a, b], idx) => {
-        const fx = mx + (idx + 1) * fcW;
-        doc.setDrawColor(theme.footDiv); doc.setLineWidth(0.75); doc.line(fx, fY + 16, fx, fY + 42);
-        doc.setTextColor('#FFFFFF'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.2);
-        doc.text(a, fx + 14, fY + 26);
+        doc.text(l1.slice(0, 20), mx + 30, H - 54);
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8.0);
-        doc.text(String(b || ''), fx + 14, fY + 37);
+        doc.text(l2.slice(0, 22), mx + 30, H - 43);
+      }
+
+      [['shield', 'Secure', 'Checkout'], ['lock', 'PCI DSS', 'Compliant'], ['headset', 'Customer Support', rec.merchantTel || rec.merchantEmail]].forEach(([ik, a, b], idx) => {
+        const fx = mx + (idx + 1) * fcW;
+        doc.setDrawColor(theme.footDiv); doc.setLineWidth(0.75); doc.line(fx, H - 66, fx, H - 40);
+        drawIcon(doc, ik, fx + 10, H - 59, '#FFFFFF', 15);
+        doc.setTextColor('#FFFFFF'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.2);
+        doc.text(a, fx + 30, H - 54);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.0);
+        doc.text(String(b || '').slice(0, 22), fx + 30, H - 43);
       });
+
+      const tyTxt = 'Thank You for Your Purchase!';
       doc.setTextColor('#FFFFFF'); doc.setFont('helvetica', 'italic'); doc.setFontSize(10.5);
-      doc.text('Thank You for Your Purchase!', W / 2, H - 14, { align: 'center' });
+      doc.text(tyTxt, W / 2, H - 15, { align: 'center' });
+      const tw = doc.getStringUnitWidth(tyTxt) * 10.5;
+      doc.setDrawColor(theme.waveAccent); doc.setLineWidth(0.75);
+      doc.line(mx + 60, H - 18.5, (W - tw) / 2 - 14, H - 18.5);
+      doc.line((W + tw) / 2 + 14, H - 18.5, rx - 60, H - 18.5);
     }
 
     function buildSinglePdfBlob(rec) {
