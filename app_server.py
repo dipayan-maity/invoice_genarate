@@ -107,7 +107,9 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         files = body.get("files") or []
         plain_text = str(body.get("plain_text") or "")
+        edited_records = body.get("records")
         theme = str(body.get("theme") or "auto")
+        font_family = str(body.get("font") or "sans")
         logo_bytes = _decode_logo_data_url(body.get("logo_data_url"))
         raw_brand_logos = body.get("logo_by_brand") or {}
         logo_by_brand: Dict[str, bytes] = {}
@@ -116,7 +118,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 decoded = _decode_logo_data_url(data_url)
                 if decoded:
                     logo_by_brand[str(bname)] = decoded
-        records = _records_from_payload(files, plain_text)
+        records = _records_from_edited(edited_records) if isinstance(edited_records, list) else _records_from_payload(files, plain_text)
 
         if parsed.path == "/api/parse":
             brands = sorted({r.dba_name for r in records if r.dba_name})
@@ -157,7 +159,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     lp = _resolve_brand_logo(rec, LOGOS_DIR, None)
                     if lp and lp.is_file():
                         rec_logo = lp.read_bytes()
-                render_invoice_pdf(rec, pdf_path, theme_override=theme, logo_bytes=rec_logo)
+                render_invoice_pdf(rec, pdf_path, theme_override=theme, logo_bytes=rec_logo, font_override=font_family)
                 self._send_bytes(pdf_path.read_bytes(), "application/pdf")
             return
 
@@ -178,6 +180,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     group_by_brand=False if brand_filter else group_by_brand,
                     logo_bytes=logo_bytes,
                     logo_by_brand=logo_by_brand,
+                    font_family=font_family,
                 )
                 buf = io.BytesIO()
                 with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -203,6 +206,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     group_by_brand=False,
                     logo_bytes=logo_bytes,
                     logo_by_brand=logo_by_brand,
+                    font_family=font_family,
                 )
                 writer = PdfWriter()
                 for _, path in generated:
@@ -229,6 +233,58 @@ def _decode_logo_data_url(data_url: Any) -> Optional[bytes]:
         return None
 
 
+def _records_from_edited(items: List[Dict[str, Any]]) -> List[InvoiceRecord]:
+    out: List[InvoiceRecord] = []
+    for i, d in enumerate(items, start=1):
+        qty = max(1, int(d.get("quantity") or 1))
+        unit_price = round(float(d.get("unit_price") or 0.0), 2)
+        amt = round(float(d.get("amount_paid") or 0.0), 2)
+        addr_lines = d.get("customer_address_lines")
+        if isinstance(addr_lines, str):
+            addr_lines = [ln.strip() for ln in addr_lines.splitlines() if ln.strip()]
+        elif not isinstance(addr_lines, list):
+            addr_lines = []
+        pcode = str(d.get("payment_code") or "").upper()
+        pbrand = str(d.get("payment_brand") or {"VI": "Visa", "MC": "Mastercard", "AX": "American Express", "DI": "Discover"}.get(pcode, "Card"))
+        masked = str(d.get("masked_account") or "")
+        last4 = str(d.get("card_last4") or (masked[-4:] if len(masked) >= 4 else "••••"))
+        out.append(InvoiceRecord(
+            row_index=i,
+            source_file=str(d.get("source_file") or "edited"),
+            masked_account=masked,
+            card_last4=last4,
+            payment_code=pcode,
+            payment_brand=pbrand,
+            date_raw=str(d.get("date_raw") or ""),
+            date_formatted=str(d.get("date_formatted") or d.get("date_raw") or ""),
+            time_formatted=str(d.get("time_formatted") or ""),
+            transaction_type=str(d.get("transaction_type") or "Card Order"),
+            source_code=str(d.get("source_code") or ""),
+            auth_number=str(d.get("auth_number") or ""),
+            entry_mode=str(d.get("entry_mode") or ""),
+            transaction_id=str(d.get("transaction_id") or ""),
+            order_id=str(d.get("order_id") or ""),
+            merchant_name=str(d.get("merchant_name") or ""),
+            dba_name=str(d.get("dba_name") or d.get("merchant_name") or "Merchant"),
+            merchant_address=str(d.get("merchant_address") or ""),
+            merchant_email=str(d.get("merchant_email") or ""),
+            merchant_tel=str(d.get("merchant_tel") or ""),
+            merchant_domain=str(d.get("merchant_domain") or ""),
+            customer_name=str(d.get("customer_name") or "Customer"),
+            customer_email=str(d.get("customer_email") or ""),
+            customer_tel=str(d.get("customer_tel") or ""),
+            customer_address_lines=[str(x) for x in addr_lines],
+            product=str(d.get("product") or "Order Item"),
+            quantity=qty,
+            unit_price=unit_price,
+            subtotal=round(qty * unit_price, 2),
+            discount=0.0,
+            adjustment=0.0,
+            amount_paid=amt,
+        ))
+    return out
+
+
 def _records_from_payload(files: List[Dict[str, str]], plain_text: str = "") -> List[InvoiceRecord]:
     records: List[InvoiceRecord] = []
     for item in files:
@@ -250,6 +306,7 @@ def _render_all(
     group_by_brand: bool,
     logo_bytes: Optional[bytes] = None,
     logo_by_brand: Optional[Dict[str, bytes]] = None,
+    font_family: str = "sans",
 ) -> List[tuple[str, Path]]:
     seen: Dict[str, int] = {}
     results: List[tuple[str, Path]] = []
@@ -273,7 +330,7 @@ def _render_all(
             lp = _resolve_brand_logo(rec, LOGOS_DIR, None)
             if lp and lp.is_file():
                 rec_logo = lp.read_bytes()
-        render_invoice_pdf(rec, target, theme_override=theme, logo_bytes=rec_logo)
+        render_invoice_pdf(rec, target, theme_override=theme, logo_bytes=rec_logo, font_override=font_family)
         results.append((rel, target))
     return results
 

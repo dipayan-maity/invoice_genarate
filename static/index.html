@@ -107,7 +107,34 @@
     .toast {
       position: fixed; bottom: 20px; right: 20px; background: #0f172a; border: 1px solid var(--accent);
       padding: 12px 16px; border-radius: 10px; font-size: 13px; display: none;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45); z-index: 60;
+    }
+    .style-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px 16px; margin-bottom: 18px;
+    }
+    .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .swatch {
+      width: 24px; height: 24px; border-radius: 999px; border: 2px solid transparent; padding: 0;
+      cursor: pointer; transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .swatch:hover { transform: scale(1.12); }
+    .swatch.active { border-color: #ffffff; box-shadow: 0 0 0 2px var(--accent); }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); display: none;
+      align-items: center; justify-content: center; padding: 20px; z-index: 50;
+    }
+    .modal {
+      width: 100%; max-width: 780px; max-height: 90vh; overflow: auto;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.6);
+    }
+    .edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+    .field label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); font-size: 13px;
     }
   </style>
 </head>
@@ -156,6 +183,30 @@
       <div class="sub">Supports 15, 30, or 500+ rows across multiple brands (The Maximum Fuel Nutrition, Luxe Glowing Derm, etc.)</div>
     </div>
 
+    <div class="style-bar">
+      <div class="swatches">
+        <span class="sub" style="margin-right:4px;font-weight:600;color:var(--text);">Color Theme:</span>
+        <button class="secondary" data-swatch="auto" style="padding:5px 10px;font-size:12px;">Auto</button>
+        <button class="swatch" data-swatch="custom:#6AA40C" title="Leaf Green" style="background:#6AA40C;"></button>
+        <button class="swatch" data-swatch="custom:#C25C61" title="Coral Rose" style="background:#C25C61;"></button>
+        <button class="swatch" data-swatch="custom:#2563EB" title="Royal Blue" style="background:#2563EB;"></button>
+        <button class="swatch" data-swatch="custom:#0E8A9C" title="Ocean Teal" style="background:#0E8A9C;"></button>
+        <button class="swatch" data-swatch="custom:#4F46E5" title="Indigo" style="background:#4F46E5;"></button>
+        <button class="swatch" data-swatch="custom:#D97706" title="Amber Gold" style="background:#D97706;"></button>
+        <button class="swatch" data-swatch="custom:#7E22CE" title="Plum Violet" style="background:#7E22CE;"></button>
+        <button class="swatch" data-swatch="custom:#334155" title="Slate Charcoal" style="background:#334155;"></button>
+        <input type="color" id="swatchColorPicker" value="#2563EB" title="Pick any website color" style="width:30px;height:28px;padding:2px;border-radius:8px;border:1px solid var(--border);background:#0f172a;cursor:pointer;" />
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span class="sub" style="font-weight:600;color:var(--text);">Font:</span>
+        <select id="fontSelect" style="padding:7px 12px;font-size:13px;">
+          <option value="sans">Modern Sans (Segoe UI)</option>
+          <option value="serif">Classic Serif (Georgia)</option>
+          <option value="mono">Technical Mono (Consolas)</option>
+        </select>
+      </div>
+    </div>
+
     <div id="brandLogosBar" style="display:none;flex-wrap:wrap;gap:12px;margin-bottom:18px;"></div>
 
     <div class="stats">
@@ -191,12 +242,53 @@
       <div class="panel">
         <div class="panel-head">
           <span>Live PDF Preview</span>
-          <div style="display:flex;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:8px;">
             <span id="previewTitle" class="sub">Select a row</span>
+            <button class="secondary" id="editInvoiceBtn" style="padding:5px 10px;font-size:12px;" disabled>Edit Invoice</button>
             <button class="secondary" id="downloadSingleBtn" style="padding:5px 10px;font-size:12px;" disabled>Download PDF</button>
           </div>
         </div>
         <iframe id="previewFrame" class="preview-frame" title="Invoice Preview"></iframe>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="editModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;">
+        <strong style="font-size:16px;">Edit Invoice Details</strong>
+        <button class="secondary" id="closeEditBtn" style="padding:5px 10px;font-size:12px;">✕ Close</button>
+      </div>
+      <div class="edit-grid">
+        <div class="field"><label>Order ID</label><input id="edOrderId" /></div>
+        <div class="field"><label>Transaction ID</label><input id="edTxnId" /></div>
+        <div class="field"><label>Date / Time</label><input id="edDateRaw" /></div>
+        <div class="field"><label>Card Network</label>
+          <select id="edPayCode">
+            <option value="VI">Visa (VI)</option>
+            <option value="MC">Mastercard (MC)</option>
+            <option value="AX">American Express (AX)</option>
+            <option value="DI">Discover (DI)</option>
+          </select>
+        </div>
+        <div class="field"><label>Masked Card / Last 4</label><input id="edMaskedAcct" /></div>
+        <div class="field"><label>Customer Name</label><input id="edCustName" /></div>
+        <div class="field"><label>Customer Email</label><input id="edCustEmail" /></div>
+        <div class="field"><label>Customer Phone</label><input id="edCustTel" /></div>
+        <div class="field" style="grid-column:span 2;"><label>Customer Address</label><input id="edCustAddr" /></div>
+        <div class="field"><label>Merchant Name</label><input id="edMerchName" /></div>
+        <div class="field"><label>Brand / DBA</label><input id="edDba" /></div>
+        <div class="field"><label>Merchant Email</label><input id="edMerchEmail" /></div>
+        <div class="field"><label>Merchant Phone</label><input id="edMerchTel" /></div>
+        <div class="field"><label>Website Domain</label><input id="edMerchDom" /></div>
+        <div class="field"><label>Merchant Address</label><input id="edMerchAddr" /></div>
+        <div class="field" style="grid-column:span 2;"><label>Product Description</label><input id="edProduct" /></div>
+        <div class="field"><label>Quantity</label><input id="edQty" type="number" min="1" /></div>
+        <div class="field"><label>Unit Price ($)</label><input id="edUnitPrice" type="number" step="0.01" /></div>
+        <div class="field"><label>Total Paid ($)</label><input id="edTotal" type="number" step="0.01" /></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;border-top:1px solid var(--border);padding-top:14px;">
+        <button class="secondary" id="calcTotalBtn">Total = Qty × Unit</button>
+        <button class="primary" id="saveEditBtn">Apply Changes</button>
       </div>
     </div>
   </div>
@@ -221,6 +313,10 @@
     const exportZipBtn = document.getElementById('exportZipBtn');
     const exportCombinedBtn = document.getElementById('exportCombinedBtn');
     const downloadSingleBtn = document.getElementById('downloadSingleBtn');
+    const editInvoiceBtn = document.getElementById('editInvoiceBtn');
+    const fontSelect = document.getElementById('fontSelect');
+    const swatchColorPicker = document.getElementById('swatchColorPicker');
+    const editModal = document.getElementById('editModal');
     const loadSampleBtn = document.getElementById('loadSampleBtn');
     const tableWrap = document.getElementById('tableWrap');
     const previewFrame = document.getElementById('previewFrame');
@@ -243,16 +339,20 @@
     }
 
     function activeThemeValue() {
+      if (customSwatchTheme) return customSwatchTheme;
       return themeSelect.value === 'custom' ? `custom:${customColorPicker.value}` : themeSelect.value;
     }
+    let customSwatchTheme = '';
+    let hasEditedRecords = false;
 
     async function parseFiles(files, plainText = '') {
       loadedFiles = files;
       pastedPlainText = plainText;
+      hasEditedRecords = false;
       const res = await fetch('/api/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: loadedFiles, plain_text: pastedPlainText, theme: activeThemeValue() })
+        body: JSON.stringify({ files: loadedFiles, plain_text: pastedPlainText, theme: activeThemeValue(), font: fontSelect.value })
       });
       const data = await res.json();
       parsedRecords = data.records || [];
@@ -274,6 +374,7 @@
       exportZipBtn.disabled = parsedRecords.length === 0;
       exportCombinedBtn.disabled = parsedRecords.length === 0;
       downloadSingleBtn.disabled = parsedRecords.length === 0;
+      editInvoiceBtn.disabled = parsedRecords.length === 0;
 
       renderBrandLogosBar();
       renderTable();
@@ -376,10 +477,19 @@
       renderTable();
       const rec = parsedRecords[idx];
       previewTitle.textContent = `INV-${rec.order_id || rec.row_index} · ${rec.customer_name}`;
+      const payload = {
+        files: loadedFiles,
+        plain_text: pastedPlainText,
+        theme: activeThemeValue(),
+        font: fontSelect.value,
+        index: idx,
+        logo_by_brand: logoByBrand
+      };
+      if (hasEditedRecords) payload.records = parsedRecords;
       const res = await fetch('/api/preview-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: loadedFiles, plain_text: pastedPlainText, theme: activeThemeValue(), index: idx, logo_by_brand: logoByBrand })
+        body: JSON.stringify(payload)
       });
       const blob = await res.blob();
       if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
@@ -389,18 +499,21 @@
 
     async function downloadEndpoint(endpoint, fallbackName, brandFilter = null) {
       showToast('Generating PDFs...');
+      const payload = {
+        files: loadedFiles,
+        plain_text: pastedPlainText,
+        theme: activeThemeValue(),
+        font: fontSelect.value,
+        group_by_brand: groupByBrand.checked,
+        save_local: true,
+        logo_by_brand: logoByBrand,
+        brand_filter: brandFilter
+      };
+      if (hasEditedRecords) payload.records = parsedRecords;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          files: loadedFiles,
-          plain_text: pastedPlainText,
-          theme: activeThemeValue(),
-          group_by_brand: groupByBrand.checked,
-          save_local: true,
-          logo_by_brand: logoByBrand,
-          brand_filter: brandFilter
-        })
+        body: JSON.stringify(payload)
       });
       if (!res.ok) {
         showToast('Failed to generate PDFs');
@@ -435,11 +548,105 @@
     }
 
     themeSelect.addEventListener('change', () => {
+      customSwatchTheme = '';
+      document.querySelectorAll('[data-swatch]').forEach(b => b.classList.remove('active'));
       customColorPicker.style.display = themeSelect.value === 'custom' ? 'inline-block' : 'none';
       if (parsedRecords.length) selectInvoice(activeIndex);
     });
     customColorPicker.addEventListener('input', () => {
+      customSwatchTheme = '';
       if (parsedRecords.length && themeSelect.value === 'custom') selectInvoice(activeIndex);
+    });
+    fontSelect.addEventListener('change', () => {
+      if (parsedRecords.length) selectInvoice(activeIndex);
+    });
+    document.querySelectorAll('[data-swatch]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-swatch]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const val = btn.dataset.swatch;
+        if (val === 'auto') {
+          customSwatchTheme = '';
+          themeSelect.value = 'auto';
+        } else {
+          customSwatchTheme = val;
+        }
+        if (parsedRecords.length) selectInvoice(activeIndex);
+      });
+    });
+    swatchColorPicker.addEventListener('input', () => {
+      document.querySelectorAll('[data-swatch]').forEach(b => b.classList.remove('active'));
+      customSwatchTheme = `custom:${swatchColorPicker.value}`;
+      if (parsedRecords.length) selectInvoice(activeIndex);
+    });
+    editInvoiceBtn.addEventListener('click', () => {
+      const r = parsedRecords[activeIndex];
+      if (!r) return;
+      document.getElementById('edOrderId').value = r.order_id || '';
+      document.getElementById('edTxnId').value = r.transaction_id || '';
+      document.getElementById('edDateRaw').value = r.date_raw || r.date_formatted || '';
+      document.getElementById('edPayCode').value = (r.payment_code || 'VI').toUpperCase();
+      document.getElementById('edMaskedAcct').value = r.masked_account || `•••• ${r.card_last4 || '••••'}`;
+      document.getElementById('edCustName').value = r.customer_name || '';
+      document.getElementById('edCustEmail').value = r.customer_email || '';
+      document.getElementById('edCustTel').value = r.customer_tel || '';
+      document.getElementById('edCustAddr').value = (r.customer_address_lines || []).join(', ');
+      document.getElementById('edMerchName').value = r.merchant_name || '';
+      document.getElementById('edDba').value = r.dba_name || '';
+      document.getElementById('edMerchEmail').value = r.merchant_email || '';
+      document.getElementById('edMerchTel').value = r.merchant_tel || '';
+      document.getElementById('edMerchDom').value = r.merchant_domain || '';
+      document.getElementById('edMerchAddr').value = r.merchant_address || '';
+      document.getElementById('edProduct').value = r.product || '';
+      document.getElementById('edQty').value = r.quantity || 1;
+      document.getElementById('edUnitPrice').value = Number(r.unit_price || 0).toFixed(2);
+      document.getElementById('edTotal').value = Number(r.amount_paid || 0).toFixed(2);
+      editModal.style.display = 'flex';
+    });
+    document.getElementById('closeEditBtn').addEventListener('click', () => { editModal.style.display = 'none'; });
+    document.getElementById('calcTotalBtn').addEventListener('click', () => {
+      const q = Math.max(1, parseInt(document.getElementById('edQty').value || '1', 10));
+      const u = parseFloat(document.getElementById('edUnitPrice').value || '0');
+      document.getElementById('edTotal').value = (q * u).toFixed(2);
+    });
+    document.getElementById('saveEditBtn').addEventListener('click', () => {
+      const r = parsedRecords[activeIndex];
+      if (!r) return;
+      const pcode = document.getElementById('edPayCode').value;
+      const brandMap = { VI: 'Visa', MC: 'Mastercard', AX: 'American Express', DI: 'Discover' };
+      const masked = document.getElementById('edMaskedAcct').value.trim();
+      const digs = masked.match(/\d+/g);
+      r.order_id = document.getElementById('edOrderId').value.trim();
+      r.transaction_id = document.getElementById('edTxnId').value.trim();
+      r.date_raw = document.getElementById('edDateRaw').value.trim();
+      r.date_formatted = r.date_raw;
+      r.payment_code = pcode;
+      r.payment_brand = brandMap[pcode] || 'Card';
+      r.masked_account = masked;
+      r.card_last4 = digs ? digs[digs.length - 1].slice(-4) : '••••';
+      r.customer_name = document.getElementById('edCustName').value.trim() || 'Customer';
+      r.customer_email = document.getElementById('edCustEmail').value.trim();
+      r.customer_tel = document.getElementById('edCustTel').value.trim();
+      const addrStr = document.getElementById('edCustAddr').value.trim();
+      r.customer_address_lines = addrStr ? addrStr.split(/\n/).map(s => s.trim()).filter(Boolean) : [];
+      r.merchant_name = document.getElementById('edMerchName').value.trim();
+      r.dba_name = document.getElementById('edDba').value.trim() || r.merchant_name;
+      r.merchant_email = document.getElementById('edMerchEmail').value.trim();
+      r.merchant_tel = document.getElementById('edMerchTel').value.trim();
+      r.merchant_domain = document.getElementById('edMerchDom').value.trim();
+      r.merchant_address = document.getElementById('edMerchAddr').value.trim();
+      r.product = document.getElementById('edProduct').value.trim();
+      r.quantity = Math.max(1, parseInt(document.getElementById('edQty').value || '1', 10));
+      r.unit_price = parseFloat(document.getElementById('edUnitPrice').value || '0') || 0;
+      r.amount_paid = parseFloat(document.getElementById('edTotal').value || '0') || 0;
+      hasEditedRecords = true;
+      detectedBrands = [...new Set(parsedRecords.map(x => x.dba_name).filter(Boolean))].sort();
+      const tot = parsedRecords.reduce((s, x) => s + Number(x.amount_paid || 0), 0);
+      document.getElementById('statTotal').textContent = `$${tot.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      renderBrandLogosBar();
+      editModal.style.display = 'none';
+      showToast('Invoice updated!');
+      selectInvoice(activeIndex);
     });
     document.getElementById('togglePasteBtn').addEventListener('click', () => {
       pastePanel.style.display = pastePanel.style.display === 'none' ? 'block' : 'none';

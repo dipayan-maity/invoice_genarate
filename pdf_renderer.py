@@ -34,8 +34,12 @@ _FONT_MAP: Dict[str, str] = {
     "sans_bold": "Helvetica-Bold",
     "sans_semi": "Helvetica-Bold",
     "sans_italic": "Helvetica-Oblique",
+    "serif": "Times-Roman",
+    "serif_bold": "Times-Bold",
+    "serif_italic": "Times-Italic",
     "mono": "Courier",
     "mono_bold": "Courier-Bold",
+    "mono_italic": "Courier-Oblique",
 }
 
 
@@ -50,8 +54,12 @@ def _register_fonts() -> Dict[str, str]:
         "sans_bold": ("SegoeUI-Bold", fonts_dir / "segoeuib.ttf"),
         "sans_semi": ("SegoeUI-Semi", fonts_dir / "seguisb.ttf"),
         "sans_italic": ("SegoeUI-Italic", fonts_dir / "segoeuii.ttf"),
+        "serif": ("Georgia", fonts_dir / "georgia.ttf"),
+        "serif_bold": ("Georgia-Bold", fonts_dir / "georgiab.ttf"),
+        "serif_italic": ("Georgia-Italic", fonts_dir / "georgiai.ttf"),
         "mono": ("Consolas", fonts_dir / "consola.ttf"),
         "mono_bold": ("Consolas-Bold", fonts_dir / "consolab.ttf"),
+        "mono_italic": ("Consolas-Italic", fonts_dir / "consolai.ttf"),
     }
     if not (fonts_dir / "seguisb.ttf").exists() and (fonts_dir / "segoeuib.ttf").exists():
         candidates["sans_semi"] = ("SegoeUI-Bold", fonts_dir / "segoeuib.ttf")
@@ -1352,14 +1360,28 @@ def _render_minimal(
     return output_path
 
 
+def _active_fonts(base_fonts: Dict[str, str], font_override: str = "sans") -> Dict[str, str]:
+    fam = font_override if font_override in ("sans", "serif", "mono") else "sans"
+    return {
+        "sans": base_fonts.get(fam, base_fonts["sans"]),
+        "sans_bold": base_fonts.get(f"{fam}_bold", base_fonts["sans_bold"]),
+        "sans_semi": base_fonts.get("sans_semi" if fam == "sans" else f"{fam}_bold", base_fonts["sans_bold"]),
+        "sans_italic": base_fonts.get(f"{fam}_italic", base_fonts["sans_italic"]),
+        "mono": base_fonts["mono"],
+        "mono_bold": base_fonts["mono_bold"],
+    }
+
+
 def render_invoice_pdf(
     record: InvoiceRecord,
     output_path: str | Path,
     theme_override: str = "auto",
     logo_bytes: Optional[bytes] = None,
     logo_path: Optional[str | Path] = None,
+    font_override: str = "sans",
 ) -> Path:
-    fonts = _register_fonts()
+    base_fonts = _register_fonts()
+    fonts = _active_fonts(base_fonts, font_override)
     theme = resolve_theme(record.dba_name, record.merchant_domain, override=theme_override)
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
