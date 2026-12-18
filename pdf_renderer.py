@@ -29,6 +29,18 @@ MARGIN_X = 34.0
 CONTENT_W = PAGE_W - (2 * MARGIN_X)  # 527.27 pt
 
 _FONTS_REGISTERED = False
+GOOGLE_FONT_FAMILIES = {
+    "inter": ("Inter", "inter"),
+    "poppins": ("Poppins", "poppins"),
+    "montserrat": ("Montserrat", "montserrat"),
+    "plus_jakarta": ("Plus Jakarta Sans", "plus_jakarta"),
+    "dm_sans": ("DM Sans", "dm_sans"),
+    "roboto": ("Roboto", "roboto"),
+    "lato": ("Lato", "lato"),
+    "playfair": ("Playfair Display", "playfair"),
+    "lora": ("Lora", "lora"),
+    "jetbrains_mono": ("JetBrains Mono", "jetbrains_mono"),
+}
 _FONT_MAP: Dict[str, str] = {
     "sans": "Helvetica",
     "sans_bold": "Helvetica-Bold",
@@ -63,6 +75,12 @@ def _register_fonts() -> Dict[str, str]:
     }
     if not (fonts_dir / "seguisb.ttf").exists() and (fonts_dir / "segoeuib.ttf").exists():
         candidates["sans_semi"] = ("SegoeUI-Bold", fonts_dir / "segoeuib.ttf")
+
+    bundled_dir = Path(__file__).resolve().parent / "fonts"
+    for fid, (_, slug) in GOOGLE_FONT_FAMILIES.items():
+        candidates[fid] = (f"GF-{fid}-Regular", bundled_dir / f"{slug}-regular.ttf")
+        candidates[f"{fid}_bold"] = (f"GF-{fid}-Bold", bundled_dir / f"{slug}-bold.ttf")
+        candidates[f"{fid}_italic"] = (f"GF-{fid}-Italic", bundled_dir / f"{slug}-italic.ttf")
 
     for role, (alias, ttf_path) in candidates.items():
         if ttf_path.exists():
@@ -1361,14 +1379,18 @@ def _render_minimal(
 
 
 def _active_fonts(base_fonts: Dict[str, str], font_override: str = "sans") -> Dict[str, str]:
-    fam = font_override if font_override in ("sans", "serif", "mono") else "sans"
+    aliases = {"helvetica": "sans", "times": "serif", "courier": "mono"}
+    fam = aliases.get(font_override, font_override)
+    valid = ("sans", "serif", "mono", *GOOGLE_FONT_FAMILIES.keys())
+    if fam not in valid:
+        fam = "sans"
     return {
         "sans": base_fonts.get(fam, base_fonts["sans"]),
         "sans_bold": base_fonts.get(f"{fam}_bold", base_fonts["sans_bold"]),
         "sans_semi": base_fonts.get("sans_semi" if fam == "sans" else f"{fam}_bold", base_fonts["sans_bold"]),
         "sans_italic": base_fonts.get(f"{fam}_italic", base_fonts["sans_italic"]),
-        "mono": base_fonts["mono"],
-        "mono_bold": base_fonts["mono_bold"],
+        "mono": base_fonts.get(fam, base_fonts["mono"]) if fam in ("mono", "jetbrains_mono") else base_fonts["mono"],
+        "mono_bold": base_fonts.get(f"{fam}_bold", base_fonts["mono_bold"]) if fam in ("mono", "jetbrains_mono") else base_fonts["mono_bold"],
     }
 
 

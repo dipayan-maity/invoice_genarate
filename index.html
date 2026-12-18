@@ -194,9 +194,23 @@
       <div style="display:flex;align-items:center;gap:10px;">
         <span class="sub" style="font-weight:600;color:var(--text);">Font:</span>
         <select id="fontSelect" style="padding:7px 12px;font-size:13px;">
-          <option value="helvetica">Modern Sans (Helvetica)</option>
-          <option value="times">Classic Serif (Times)</option>
-          <option value="courier">Technical Mono (Courier)</option>
+          <optgroup label="System Classic">
+            <option value="helvetica">Modern Sans (Helvetica)</option>
+            <option value="times">Classic Serif (Times)</option>
+            <option value="courier">Technical Mono (Courier)</option>
+          </optgroup>
+          <optgroup label="Google Fonts (10 Curated)">
+            <option value="inter">Inter — Clean SaaS Sans</option>
+            <option value="poppins">Poppins — Geometric Modern</option>
+            <option value="montserrat">Montserrat — Bold Luxury</option>
+            <option value="plus_jakarta">Plus Jakarta Sans — Fintech</option>
+            <option value="dm_sans">DM Sans — Minimal Studio</option>
+            <option value="roboto">Roboto — Enterprise Classic</option>
+            <option value="lato">Lato — Warm Corporate</option>
+            <option value="playfair">Playfair Display — Editorial Serif</option>
+            <option value="lora">Lora — Classic Luxury Serif</option>
+            <option value="jetbrains_mono">JetBrains Mono — Crisp Receipt</option>
+          </optgroup>
         </select>
       </div>
     </div>
@@ -588,9 +602,69 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       if (h.includes('smiling') || h.includes('smile') || h.includes('teeth') || h.includes('dental') || h.includes('steadfast')) return THEMES.client_teal;
       return THEMES.client_green;
     }
+    const BUILTIN_FONTS = new Set(['helvetica', 'times', 'courier']);
+    const FONT_B64_CACHE = {};
+    let previewRenderSeq = 0;
+
     function activeFontFamily() {
       const el = document.getElementById('fontSelect');
       return el ? el.value : 'helvetica';
+    }
+
+    function bufToBase64(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    }
+
+    async function fetchFontVariantB64(fontId, variant) {
+      const localUrl = `fonts/${fontId}-${variant}.ttf`;
+      const cdnUrl = `https://cdn.jsdelivr.net/gh/dipayan-maity/invoice_genarate@main/fonts/${fontId}-${variant}.ttf`;
+      const urls = location.protocol === 'file:' ? [cdnUrl] : [localUrl, cdnUrl];
+      for (const u of urls) {
+        try {
+          const res = await fetch(u);
+          if (res.ok) return bufToBase64(await res.arrayBuffer());
+        } catch (_) {}
+      }
+      throw new Error(`Could not load font ${fontId}-${variant}`);
+    }
+
+    async function ensureGoogleFontLoaded(fontId) {
+      if (!fontId || BUILTIN_FONTS.has(fontId) || FONT_B64_CACHE[fontId]) return Boolean(FONT_B64_CACHE[fontId]);
+      try {
+        showToast(`Loading Google Font (${fontId.replace(/_/g, ' ')})...`);
+        const [regular, bold, italic] = await Promise.all([
+          fetchFontVariantB64(fontId, 'regular'),
+          fetchFontVariantB64(fontId, 'bold'),
+          fetchFontVariantB64(fontId, 'italic'),
+        ]);
+        FONT_B64_CACHE[fontId] = { regular, bold, italic };
+        return true;
+      } catch (err) {
+        showToast('Font load failed, using Helvetica fallback');
+        return false;
+      }
+    }
+
+    function attachFontToDoc(doc, fontId) {
+      if (!fontId || BUILTIN_FONTS.has(fontId)) return false;
+      const cache = FONT_B64_CACHE[fontId];
+      if (!cache) return false;
+      doc._gfAttached = doc._gfAttached || {};
+      if (!doc._gfAttached[fontId]) {
+        doc.addFileToVFS(`${fontId}-regular.ttf`, cache.regular);
+        doc.addFont(`${fontId}-regular.ttf`, fontId, 'normal');
+        doc.addFileToVFS(`${fontId}-bold.ttf`, cache.bold);
+        doc.addFont(`${fontId}-bold.ttf`, fontId, 'bold');
+        doc.addFileToVFS(`${fontId}-italic.ttf`, cache.italic);
+        doc.addFont(`${fontId}-italic.ttf`, fontId, 'italic');
+        doc._gfAttached[fontId] = true;
+      }
+      return true;
     }
 
     function processLogoImage(file) {
@@ -739,9 +813,10 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
 
     function drawInvoicePage(doc, rec) {
       const theme = resolveTheme(rec);
-      const ff = activeFontFamily();
-      const origSetFont = doc.setFont.bind(doc);
-      doc.setFont = (fontName, fontStyle) => origSetFont(fontName === 'helvetica' ? ff : fontName, fontStyle);
+      const reqFont = activeFontFamily();
+      const ff = BUILTIN_FONTS.has(reqFont) ? reqFont : (attachFontToDoc(doc, reqFont) ? reqFont : 'helvetica');
+      if (!doc._origSetFont) doc._origSetFont = doc.setFont.bind(doc);
+      doc.setFont = (fontName, fontStyle) => doc._origSetFont(fontName === 'helvetica' ? ff : fontName, fontStyle || 'normal');
       const W = 595.27, H = 841.89, mx = 34, cw = W - 2 * mx, rx = W - mx;
       const logo = logoByBrand[rec.dbaName] || null;
       const fmt = n => `$${Number(n).toFixed(2)}`;
@@ -1109,11 +1184,14 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       wrap.querySelectorAll('tbody tr').forEach(tr => tr.onclick = () => selectInvoice(Number(tr.dataset.idx)));
     }
 
-    function selectInvoice(idx) {
+    async function selectInvoice(idx) {
+      const seq = ++previewRenderSeq;
       activeIndex = idx;
       renderTable();
       const rec = parsedRecords[idx];
       document.getElementById('previewTitle').textContent = `invoice_${rec.orderId || rec.rowIndex}.pdf · ${rec.customerName}`;
+      await ensureGoogleFontLoaded(activeFontFamily());
+      if (seq !== previewRenderSeq) return;
       const blob = buildSinglePdfBlob(rec);
       if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
       lastPreviewUrl = URL.createObjectURL(blob);
@@ -1144,6 +1222,7 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
     async function exportZip(brandFilter = null) {
       const subset = brandFilter ? parsedRecords.filter(r => r.dbaName === brandFilter) : parsedRecords;
       if (!subset.length) return;
+      await ensureGoogleFontLoaded(activeFontFamily());
       showToast(`Generating ${subset.length} PDF(s)...`);
       const zip = new JSZip();
       const group = !brandFilter && document.getElementById('groupByBrand').checked;
@@ -1161,8 +1240,9 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       showToast(`Downloaded ${subset.length} PDF(s)!`);
     }
 
-    function exportCombined() {
+    async function exportCombined() {
       if (!parsedRecords.length) return;
+      await ensureGoogleFontLoaded(activeFontFamily());
       showToast(`Combining ${parsedRecords.length} PDF(s)...`);
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ unit: 'pt', format: 'a4' });
