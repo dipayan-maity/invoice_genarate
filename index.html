@@ -579,7 +579,8 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       };
 
       drawCard(mx, 'Customer Information', 'user');
-      const addr1 = rec.customerAddressLines.length ? rec.customerAddressLines.join(', ') : '—';
+      const rawAddr = rec.customerAddressLines.length ? rec.customerAddressLines.join(', ') : '—';
+      const addr1 = /empty\/null|unknown\/default/i.test(rawAddr) ? '—' : rawAddr;
       const custRows = [['Name:', rec.customerName, null], ['Email:', rec.customerEmail || '—', null], ['Phone:', rec.customerTel || '—', null], ['Address:', addr1, 'pin']];
       const cStep = (cardsH - hdrH) / custRows.length;
       custRows.forEach(([l, v, ik], idx) => {

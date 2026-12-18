@@ -74,6 +74,16 @@ def _wrap(text: str, font_name: str, font_size: float, max_width: float) -> List
     return simpleSplit(text, font_name, font_size, max_width)
 
 
+def _format_customer_address_display(lines: List[str]) -> str:
+    if not lines:
+        return "—"
+    joined = ", ".join(lines)
+    low = joined.lower()
+    if "empty/null" in low or "unknown/default" in low:
+        return "—"
+    return joined
+
+
 def _draw_custom_logo(
     c: canvas.Canvas,
     logo_bytes: bytes,
@@ -613,7 +623,7 @@ def _render_client_green(
 
     # Left Card: Customer Information (1-line compact address!)
     hy1 = _draw_green_info_card(MARGIN_X, "Customer Information", "user")
-    addr_1line = ", ".join(record.customer_address_lines) if record.customer_address_lines else "—"
+    addr_1line = _format_customer_address_display(record.customer_address_lines)
     cust_rows = [
         ("Name:", record.customer_name, None),
         ("Email:", record.customer_email or "—", None),
@@ -1178,9 +1188,13 @@ def _render_minimal(
         ("BILLING INFORMATION", fonts["sans_bold"], 7.5, theme.text_muted, 15.0),
         (record.customer_name, fonts["sans_bold"], 10.5, theme.text_main, 15.0),
     ]
-    for aln in record.customer_address_lines:
-        for ln in _wrap(aln, fonts["sans"], 8.5, inner_w)[:2]:
-            billing_items.append((ln, fonts["sans"], 8.5, colors.HexColor("#374151"), 12.5))
+    addr_display = _format_customer_address_display(record.customer_address_lines)
+    if addr_display == "—":
+        billing_items.append(("—", fonts["sans"], 8.5, colors.HexColor("#374151"), 12.5))
+    else:
+        for aln in record.customer_address_lines:
+            for ln in _wrap(aln, fonts["sans"], 8.5, inner_w)[:2]:
+                billing_items.append((ln, fonts["sans"], 8.5, colors.HexColor("#374151"), 12.5))
     if record.customer_email:
         for ln in _wrap(record.customer_email, fonts["sans"], 8.5, inner_w)[:2]:
             billing_items.append((ln, fonts["sans"], 8.5, theme.text_muted, 12.5))
