@@ -110,18 +110,37 @@
       </div>
       <div class="controls">
         <select id="themeSelect">
-          <option value="auto">Auto-Detect by Brand (Green / Luxe Coral)</option>
+          <option value="auto">Auto-Detect by Brand</option>
           <option value="client_green">Maximum Fuel Green (Logo Match)</option>
           <option value="client_luxe">Luxe Coral-Rose (Logo Match)</option>
+          <option value="client_teal">Ocean Teal (Dental / Wellness)</option>
+          <option value="client_navy">Royal Navy (Corporate)</option>
+          <option value="custom">Custom Brand Color...</option>
         </select>
+        <input type="color" id="customColorPicker" value="#0F4C5C" title="Custom brand color" style="display:none;width:40px;height:38px;padding:3px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);cursor:pointer;" />
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);">
           <input type="checkbox" id="groupByBrand" checked /> Group by Brand
         </label>
+        <button class="secondary" id="togglePasteBtn">Paste Text</button>
         <button class="secondary" id="loadDemoBtn">Load Demo CSV</button>
         <button class="secondary" id="exportCombinedBtn" disabled>Combined PDF</button>
         <button class="primary" id="exportZipBtn" disabled>Generate All PDFs (.zip)</button>
       </div>
     </header>
+
+    <div id="pastePanel" style="display:none;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px 18px;margin-bottom:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div>
+          <strong style="font-size:14px;">Paste Client Plain Text Orders</strong>
+          <div class="sub">Paste 1 or multiple orders (Order ID, Transaction ID, Customer Details, Seller Info, Order Details)</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="secondary" id="clearPasteBtn" style="padding:7px 12px;font-size:12.5px;">Clear</button>
+          <button class="primary" id="parsePasteBtn" style="padding:7px 14px;font-size:12.5px;">Load Pasted Orders</button>
+        </div>
+      </div>
+      <textarea id="pasteInput" rows="7" placeholder="Order ID 13672825&#10;Transaction ID 12837602403&#10;11/22/2026, 1:18:13 AM EST&#10;$39.93&#10;Card VISA ·3552&#10;Customer Details..." style="width:100%;border-radius:10px;border:1px solid var(--border);background:#0f172a;color:var(--text);padding:12px;font-family:Consolas,monospace;font-size:12.5px;resize:vertical;"></textarea>
+    </div>
 
     <div class="dropzone" id="dropzone">
       <input type="file" id="fileInput" accept=".csv" multiple hidden />
@@ -178,8 +197,34 @@
         cardBg: '#FCF8F8', cardBorder: '#ECD5D7', textMain: '#1F2937', textMuted: '#5C4B4D',
         paidBg: '#FAF0F1', paidBorder: '#E5C5C8', tableHdr: '#7A3035', rowLine: '#F5E9EA',
         waveLight: '#FBEFF0', waveMid: '#F1CFD2', waveAccent: '#D88A8E', footDiv: '#A8595E'
+      },
+      client_teal: {
+        primaryDark: '#0F4C5C', bannerMid: '#16697A', accent: '#1B8A9C', accentSoft: '#DFF2F4',
+        cardBg: '#F4FAFB', cardBorder: '#CCE4E8', textMain: '#1F2937', textMuted: '#4B5B60',
+        paidBg: '#EAF6F7', paidBorder: '#C1E2E6', tableHdr: '#135869', rowLine: '#E9F4F5',
+        waveLight: '#EAF7F8', waveMid: '#C2E4E8', waveAccent: '#66B5C2', footDiv: '#3D8A99'
+      },
+      client_navy: {
+        primaryDark: '#1B365D', bannerMid: '#2B548C', accent: '#3B73B9', accentSoft: '#E3ECF7',
+        cardBg: '#F6F9FC', cardBorder: '#D2DFEE', textMain: '#1F2937', textMuted: '#4B5563',
+        paidBg: '#EDF3FA', paidBorder: '#C7D9EE', tableHdr: '#224270', rowLine: '#EBF1F8',
+        waveLight: '#ECF2FA', waveMid: '#C8DAF0', waveAccent: '#76A0D4', footDiv: '#4E79B0'
       }
     };
+
+    function buildCustomTheme(hex) {
+      const h = String(hex || '').replace('#', '');
+      if (h.length !== 6) return THEMES.client_navy;
+      const base = [parseInt(h.slice(0,2), 16), parseInt(h.slice(2,4), 16), parseInt(h.slice(4,6), 16)];
+      const mix = (c2, t) => '#' + [0,1,2].map(i => Math.round(base[i] * (1 - t) + c2[i] * t).toString(16).padStart(2, '0')).join('');
+      const W = [255, 255, 255], K = [15, 23, 32];
+      return {
+        primaryDark: mix(K, 0.45), bannerMid: mix(K, 0.22), accent: '#' + h, accentSoft: mix(W, 0.84),
+        cardBg: mix(W, 0.95), cardBorder: mix(W, 0.78), textMain: '#1F2937', textMuted: '#4B5563',
+        paidBg: mix(W, 0.90), paidBorder: mix(W, 0.72), tableHdr: mix(K, 0.38), rowLine: mix(W, 0.88),
+        waveLight: mix(W, 0.88), waveMid: mix(W, 0.68), waveAccent: mix(W, 0.35), footDiv: mix(W, 0.25)
+      };
+    }
 
     const DEMO_CSV = `Consumer Account Number,Date/Time,Payment Type,Transaction Type,Source Code,Auth Number,Entry Mode,Amount,MERCHANT,DBA,ADDRESS,EMAIL,TEL,DOMAIN,Transaction ID,ORDER ID,CUSTOMER NAME,EMAIL,TEL,ADDRESS,VALUE,PRODUCT,QUANTITY,UNIT PRICE
 400000......1234,12/01/2026 10:15:00,VI,Mail/Phone Order,V,12345A,Keyed,49.99,Demo Corp,The Maximum Fuel Nutrition,"100 Demo St, Austin, TX 78701",support@example.com,800-555-0100,example.com,99000000001,DEMO1001,Alex Example,alex@example.com,5550101234,"200 Sample Ave
@@ -325,11 +370,129 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       return out;
     }
 
+    function stripMdLink(s) {
+      return String(s || '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+    }
+
+    function parsePlainTextOrders(text) {
+      const cleaned = String(text || '').replace(/\r\n/g, '\n').trim();
+      if (!cleaned) return [];
+      const blocks = cleaned.split(/(?=^[ \t]*Order\s*ID\b)/im);
+      const out = [];
+      for (const blk of blocks) {
+        const lines = blk.split('\n').map(stripMdLink).filter(Boolean);
+        if (!lines.length) continue;
+        let orderId = '', txnId = '', dateRaw = '', amountPaid = 0, paymentCode = '', paymentBrand = 'Card', cardLast4 = '••••', maskedAccount = '';
+        let section = 'header';
+        const custLines = [], sellerLines = [], orderLines = [];
+        for (const ln of lines) {
+          const low = ln.toLowerCase();
+          if (/^customer\s*details/i.test(ln)) {
+            section = 'customer';
+            const rest = ln.replace(/^customer\s*details\s*:?\s*/i, '').trim();
+            if (rest) custLines.push(rest);
+            continue;
+          }
+          if (/^seller\s*info/i.test(ln)) {
+            section = 'seller';
+            const rest = ln.replace(/^seller\s*info\s*:?\s*/i, '').trim();
+            if (rest) sellerLines.push(rest);
+            continue;
+          }
+          if (/^order\s*details/i.test(ln)) {
+            section = 'order';
+            const rest = ln.replace(/^order\s*details\s*:?\s*/i, '').trim();
+            if (rest) orderLines.push(rest);
+            continue;
+          }
+          if (section === 'header') {
+            let m;
+            if ((m = ln.match(/^order\s*id\s*:?\s*(.+)$/i))) { orderId = m[1].trim(); continue; }
+            if ((m = ln.match(/^transaction\s*id\s*:?\s*(.+)$/i))) { txnId = m[1].trim(); continue; }
+            if (/^\$?\s*\d[\d,]*\.\d{2}$/.test(ln) && amountPaid === 0) { amountPaid = parseMoney(ln); continue; }
+            if (/^card\b/i.test(ln)) {
+              const rest = ln.replace(/^card\s*:?\s*/i, '').trim();
+              const digs = rest.match(/\d+/g);
+              if (digs) { cardLast4 = digs[digs.length - 1].slice(-4); maskedAccount = `•••• ${cardLast4}`; }
+              const up = rest.toUpperCase();
+              if (up.includes('VISA') || /\bVI\b/.test(up)) { paymentCode = 'VI'; paymentBrand = 'Visa'; }
+              else if (up.includes('MASTERCARD') || /\bMC\b/.test(up)) { paymentCode = 'MC'; paymentBrand = 'Mastercard'; }
+              else if (up.includes('AMEX') || up.includes('AMERICAN EXPRESS')) { paymentCode = 'AX'; paymentBrand = 'American Express'; }
+              else if (up.includes('DISCOVER')) { paymentCode = 'DI'; paymentBrand = 'Discover'; }
+              continue;
+            }
+            if (/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(ln) && !dateRaw) { dateRaw = ln; continue; }
+          } else if (section === 'customer') custLines.push(ln);
+          else if (section === 'seller') sellerLines.push(ln);
+          else if (section === 'order') orderLines.push(ln);
+        }
+        if (!orderId && !txnId && !custLines.length && !sellerLines.length) continue;
+
+        const looksPhone = s => { const d = s.replace(/\D/g, ''); return (d.length === 10 || d.length === 11) && !/[A-Za-z]/.test(s); };
+        const custName = custLines[0] || 'Customer';
+        let custEmail = '', custTel = '';
+        const custAddr = [];
+        for (const ln of custLines.slice(1)) {
+          if (ln.includes('@') && !custEmail) custEmail = ln;
+          else if (looksPhone(ln) && !custTel) custTel = formatPhone(ln);
+          else custAddr.push(ln);
+        }
+
+        const merchName = sellerLines[0] || 'Merchant';
+        let merchEmail = '', merchTel = '', merchDom = '';
+        const mAddrParts = [];
+        for (const ln of sellerLines.slice(1)) {
+          if (ln.includes('@') && !merchEmail) merchEmail = ln;
+          else if (looksPhone(ln) && !merchTel) merchTel = formatPhone(ln);
+          else if ((/^https?:\/\/|^www\./i.test(ln) || /\.[a-z]{2,}(\/|$)/i.test(ln)) && !ln.trim().includes(' ')) {
+            merchDom = ln.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+          } else mAddrParts.push(ln);
+        }
+
+        let qty = 1, unitPrice = amountPaid;
+        const prodParts = [];
+        for (const ln of orderLines) {
+          const mq = ln.match(/^(\d+)\s*[xX×]\s*(.+?)(?:\s+\$?(\d[\d,]*\.\d{2}))?$/);
+          if (mq) {
+            qty = Math.max(1, parseInt(mq[1], 10));
+            if (mq[2].trim()) prodParts.push(mq[2].trim());
+            if (mq[3]) {
+              const lv = parseMoney(mq[3]);
+              if (amountPaid <= 0) amountPaid = lv;
+              unitPrice = Math.round((lv / qty) * 100) / 100;
+            }
+          } else {
+            const mp = ln.match(/^(.+?)\s+\$?(\d[\d,]*\.\d{2})$/);
+            if (mp && amountPaid <= 0) {
+              prodParts.push(mp[1].trim());
+              amountPaid = parseMoney(mp[2]);
+              unitPrice = Math.round((amountPaid / qty) * 100) / 100;
+            } else prodParts.push(ln);
+          }
+        }
+        const product = prodParts.length >= 2 ? `${prodParts[0]} (${prodParts.slice(1).join(' - ')})` : (prodParts[0] || 'Order Item');
+        if (unitPrice <= 0 && amountPaid > 0) unitPrice = Math.round((amountPaid / qty) * 100) / 100;
+
+        out.push({
+          rowIndex: out.length + 1, maskedAccount, cardLast4, paymentCode, paymentBrand,
+          dateRaw, transactionType: 'Card Order', sourceCode: '', authNumber: '', entryMode: '',
+          amountPaid, merchantName: merchName, dbaName: merchName, merchantAddress: mAddrParts.join(', '),
+          merchantEmail: merchEmail, merchantTel: merchTel, merchantDomain: merchDom,
+          transactionId: txnId, orderId, customerName: custName, customerEmail: custEmail,
+          customerTel: custTel, customerAddressLines: custAddr, product, quantity: qty, unitPrice
+        });
+      }
+      return out;
+    }
+
     function resolveTheme(rec) {
       const sel = document.getElementById('themeSelect').value;
+      if (sel === 'custom') return buildCustomTheme(document.getElementById('customColorPicker').value);
       if (sel !== 'auto' && THEMES[sel]) return THEMES[sel];
       const h = `${rec.dbaName} ${rec.merchantDomain}`.toLowerCase();
-      return (h.includes('luxe') || h.includes('derm') || h.includes('glow')) ? THEMES.client_luxe : THEMES.client_green;
+      if (h.includes('luxe') || h.includes('derm') || h.includes('glow')) return THEMES.client_luxe;
+      if (h.includes('smiling') || h.includes('smile') || h.includes('teeth') || h.includes('dental') || h.includes('steadfast')) return THEMES.client_teal;
+      return THEMES.client_green;
     }
 
     function processLogoImage(file) {
@@ -848,20 +1011,24 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       document.getElementById('previewFrame').src = lastPreviewUrl + '#toolbar=0&view=FitH';
     }
 
-    function loadFiles(files) {
-      parsedRecords = parseRecords(files);
+    function applyParsedRecords(records, label) {
+      parsedRecords = records;
       detectedBrands = [...new Set(parsedRecords.map(r => r.dbaName))].sort();
       const total = parsedRecords.reduce((s, r) => s + r.amountPaid, 0);
       document.getElementById('statCount').textContent = parsedRecords.length;
       document.getElementById('statTotal').textContent = `$${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       document.getElementById('statBrands').textContent = detectedBrands.length || '—';
-      document.getElementById('fileBadge').textContent = files.map(f => f.name).join(', ');
+      document.getElementById('fileBadge').textContent = label;
       document.getElementById('exportZipBtn').disabled = !parsedRecords.length;
       document.getElementById('exportCombinedBtn').disabled = !parsedRecords.length;
       document.getElementById('downloadSingleBtn').disabled = !parsedRecords.length;
       renderBrandLogosBar();
       renderTable();
       if (parsedRecords.length) selectInvoice(0);
+    }
+
+    function loadFiles(files) {
+      applyParsedRecords(parseRecords(files), files.map(f => f.name).join(', '));
     }
 
     async function exportZip(brandFilter = null) {
@@ -905,7 +1072,29 @@ US",39.95,Demo Face Cream (30ml),1,39.95`;
       if (files.length) loadFiles(files);
     }
 
-    document.getElementById('themeSelect').onchange = () => { if (parsedRecords.length) selectInvoice(activeIndex); };
+    document.getElementById('themeSelect').onchange = () => {
+      document.getElementById('customColorPicker').style.display = document.getElementById('themeSelect').value === 'custom' ? 'inline-block' : 'none';
+      if (parsedRecords.length) selectInvoice(activeIndex);
+    };
+    document.getElementById('customColorPicker').oninput = () => {
+      if (parsedRecords.length && document.getElementById('themeSelect').value === 'custom') selectInvoice(activeIndex);
+    };
+    document.getElementById('togglePasteBtn').onclick = () => {
+      const p = document.getElementById('pastePanel');
+      p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    };
+    document.getElementById('clearPasteBtn').onclick = () => {
+      document.getElementById('pasteInput').value = '';
+    };
+    document.getElementById('parsePasteBtn').onclick = () => {
+      const txt = document.getElementById('pasteInput').value.trim();
+      if (!txt) { showToast('Paste order text first'); return; }
+      const recs = parsePlainTextOrders(txt);
+      if (!recs.length) { showToast('Could not detect any Order ID block'); return; }
+      applyParsedRecords(recs, `Pasted Text (${recs.length} order${recs.length > 1 ? 's' : ''})`);
+      document.getElementById('pastePanel').style.display = 'none';
+      showToast(`Loaded ${recs.length} order(s) from pasted text!`);
+    };
     document.getElementById('loadDemoBtn').onclick = () => loadFiles([{ name: 'demo_example.csv', content: DEMO_CSV }]);
     document.getElementById('exportZipBtn').onclick = () => exportZip(null);
     document.getElementById('exportCombinedBtn').onclick = exportCombined;

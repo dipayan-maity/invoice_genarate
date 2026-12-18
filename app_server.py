@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 from pypdf import PdfWriter
 
 from batch_generate import _resolve_brand_logo
-from invoice_parser import InvoiceRecord, parse_csv_text
+from invoice_parser import InvoiceRecord, parse_csv_text, parse_plain_text
 from pdf_renderer import render_invoice_pdf
 from themes import THEMES
 
@@ -73,9 +73,11 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/themes":
             items = [
-                {"key": "auto", "name": "Auto-Detect by Brand (Green / Luxe Rose)"},
+                {"key": "auto", "name": "Auto-Detect by Brand"},
                 {"key": "client_green", "name": "Maximum Fuel Green (Logo Match)"},
                 {"key": "client_luxe", "name": "Luxe Coral-Rose (Logo Match)"},
+                {"key": "client_teal", "name": "Ocean Teal (Dental / Wellness)"},
+                {"key": "client_navy", "name": "Royal Navy (Corporate)"},
                 {"key": "minimal", "name": "Enterprise Minimal (White & Gray)"},
             ]
             self._send_json({"themes": items})
@@ -104,6 +106,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         files = body.get("files") or []
+        plain_text = str(body.get("plain_text") or "")
         theme = str(body.get("theme") or "auto")
         logo_bytes = _decode_logo_data_url(body.get("logo_data_url"))
         raw_brand_logos = body.get("logo_by_brand") or {}
@@ -113,7 +116,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 decoded = _decode_logo_data_url(data_url)
                 if decoded:
                     logo_by_brand[str(bname)] = decoded
-        records = _records_from_payload(files)
+        records = _records_from_payload(files, plain_text)
 
         if parsed.path == "/api/parse":
             brands = sorted({r.dba_name for r in records if r.dba_name})
@@ -226,13 +229,15 @@ def _decode_logo_data_url(data_url: Any) -> Optional[bytes]:
         return None
 
 
-def _records_from_payload(files: List[Dict[str, str]]) -> List[InvoiceRecord]:
+def _records_from_payload(files: List[Dict[str, str]], plain_text: str = "") -> List[InvoiceRecord]:
     records: List[InvoiceRecord] = []
     for item in files:
         name = str(item.get("name") or "upload.csv")
         content = str(item.get("content") or "")
         if content.strip():
             records.extend(parse_csv_text(content, source_name=name))
+    if plain_text.strip():
+        records.extend(parse_plain_text(plain_text, source_name="pasted_orders.txt"))
     for i, rec in enumerate(records, start=1):
         rec.row_index = i
     return records

@@ -123,14 +123,30 @@
       </div>
       <div class="controls">
         <select id="themeSelect"></select>
+        <input type="color" id="customColorPicker" value="#0F4C5C" title="Custom brand color" style="display:none;width:40px;height:38px;padding:3px;border-radius:10px;border:1px solid var(--border);background:var(--panel-2);cursor:pointer;" />
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);">
           <input type="checkbox" id="groupByBrand" checked /> Group by Brand
         </label>
+        <button class="secondary" id="togglePasteBtn">Paste Text</button>
         <button class="secondary" id="loadSampleBtn">Load Sample CSV</button>
         <button class="secondary" id="exportCombinedBtn" disabled>Combined PDF</button>
         <button class="primary" id="exportZipBtn" disabled>Generate All PDFs (.zip)</button>
       </div>
     </header>
+
+    <div id="pastePanel" style="display:none;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px 18px;margin-bottom:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div>
+          <strong style="font-size:14px;">Paste Client Plain Text Orders</strong>
+          <div class="sub">Paste 1 or multiple orders (Order ID, Transaction ID, Customer Details, Seller Info, Order Details)</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="secondary" id="clearPasteBtn" style="padding:7px 12px;font-size:12.5px;">Clear</button>
+          <button class="primary" id="parsePasteBtn" style="padding:7px 14px;font-size:12.5px;">Load Pasted Orders</button>
+        </div>
+      </div>
+      <textarea id="pasteInput" rows="7" placeholder="Order ID 13672825&#10;Transaction ID 12837602403&#10;11/22/2026, 1:18:13 AM EST&#10;$39.93&#10;Card VISA ·3552&#10;Customer Details..." style="width:100%;border-radius:10px;border:1px solid var(--border);background:#0f172a;color:var(--text);padding:12px;font-family:Consolas,monospace;font-size:12.5px;resize:vertical;"></textarea>
+    </div>
 
     <div class="dropzone" id="dropzone">
       <input type="file" id="fileInput" accept=".csv" multiple hidden />
@@ -188,6 +204,7 @@
 
   <script>
     let loadedFiles = [];
+    let pastedPlainText = '';
     let parsedRecords = [];
     let detectedBrands = [];
     let activeIndex = 0;
@@ -197,6 +214,9 @@
     const fileInput = document.getElementById('fileInput');
     const brandLogosBar = document.getElementById('brandLogosBar');
     const themeSelect = document.getElementById('themeSelect');
+    const customColorPicker = document.getElementById('customColorPicker');
+    const pastePanel = document.getElementById('pastePanel');
+    const pasteInput = document.getElementById('pasteInput');
     const groupByBrand = document.getElementById('groupByBrand');
     const exportZipBtn = document.getElementById('exportZipBtn');
     const exportCombinedBtn = document.getElementById('exportCombinedBtn');
@@ -217,15 +237,22 @@
     async function initThemes() {
       const res = await fetch('/api/themes');
       const data = await res.json();
-      themeSelect.innerHTML = data.themes.map(t => `<option value="${t.key}">${t.name}</option>`).join('');
+      const opts = data.themes.map(t => `<option value="${t.key}">${t.name}</option>`);
+      opts.push('<option value="custom">Custom Brand Color...</option>');
+      themeSelect.innerHTML = opts.join('');
     }
 
-    async function parseFiles(files) {
+    function activeThemeValue() {
+      return themeSelect.value === 'custom' ? `custom:${customColorPicker.value}` : themeSelect.value;
+    }
+
+    async function parseFiles(files, plainText = '') {
       loadedFiles = files;
+      pastedPlainText = plainText;
       const res = await fetch('/api/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: loadedFiles, theme: themeSelect.value })
+        body: JSON.stringify({ files: loadedFiles, plain_text: pastedPlainText, theme: activeThemeValue() })
       });
       const data = await res.json();
       parsedRecords = data.records || [];
@@ -240,7 +267,9 @@
       document.getElementById('statTotal').textContent = `$${(data.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       document.getElementById('statBrands').textContent = detectedBrands.length ? detectedBrands.length : '—';
       document.getElementById('statDiscounts').textContent = data.discount_count || 0;
-      document.getElementById('fileBadge').textContent = files.map(f => f.name).join(', ');
+      const srcNames = files.map(f => f.name);
+      if (pastedPlainText.trim()) srcNames.push('Pasted Text');
+      document.getElementById('fileBadge').textContent = srcNames.join(', ') || 'No files loaded';
 
       exportZipBtn.disabled = parsedRecords.length === 0;
       exportCombinedBtn.disabled = parsedRecords.length === 0;
@@ -350,7 +379,7 @@
       const res = await fetch('/api/preview-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ files: loadedFiles, theme: themeSelect.value, index: idx, logo_by_brand: logoByBrand })
+        body: JSON.stringify({ files: loadedFiles, plain_text: pastedPlainText, theme: activeThemeValue(), index: idx, logo_by_brand: logoByBrand })
       });
       const blob = await res.blob();
       if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
@@ -365,7 +394,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           files: loadedFiles,
-          theme: themeSelect.value,
+          plain_text: pastedPlainText,
+          theme: activeThemeValue(),
           group_by_brand: groupByBrand.checked,
           save_local: true,
           logo_by_brand: logoByBrand,
@@ -401,11 +431,30 @@
           files.push({ name: f.name, content: await f.text() });
         }
       }
-      if (files.length) await parseFiles(files);
+      if (files.length) await parseFiles(files, pastedPlainText);
     }
 
     themeSelect.addEventListener('change', () => {
+      customColorPicker.style.display = themeSelect.value === 'custom' ? 'inline-block' : 'none';
       if (parsedRecords.length) selectInvoice(activeIndex);
+    });
+    customColorPicker.addEventListener('input', () => {
+      if (parsedRecords.length && themeSelect.value === 'custom') selectInvoice(activeIndex);
+    });
+    document.getElementById('togglePasteBtn').addEventListener('click', () => {
+      pastePanel.style.display = pastePanel.style.display === 'none' ? 'block' : 'none';
+    });
+    document.getElementById('clearPasteBtn').addEventListener('click', async () => {
+      pasteInput.value = '';
+      pastedPlainText = '';
+      if (loadedFiles.length) await parseFiles(loadedFiles, '');
+    });
+    document.getElementById('parsePasteBtn').addEventListener('click', async () => {
+      const txt = pasteInput.value.trim();
+      if (!txt) { showToast('Paste order text first'); return; }
+      await parseFiles([], txt);
+      pastePanel.style.display = 'none';
+      showToast(`Parsed ${parsedRecords.length} order(s) from pasted text!`);
     });
     loadSampleBtn.addEventListener('click', async () => {
       const res = await fetch('/api/sample');

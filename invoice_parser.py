@@ -337,3 +337,221 @@ def parse_inputs(paths: Iterable[str | Path]) -> List[InvoiceRecord]:
     for i, rec in enumerate(all_records, start=1):
         rec.row_index = i
     return all_records
+
+
+def _strip_md_link(text: str) -> str:
+    return re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text).strip()
+
+
+def _looks_like_phone(line: str) -> bool:
+    digits = re.sub(r"\D", "", line)
+    return len(digits) in (10, 11) and not re.search(r"[A-Za-z]", line)
+
+
+def _clean_domain(line: str) -> str:
+    s = _strip_md_link(line).strip()
+    s = re.sub(r"^https?://", "", s, flags=re.I)
+    return s.rstrip("/")
+
+
+def parse_plain_text(text: str, source_name: str = "pasted_text.txt") -> List[InvoiceRecord]:
+    """
+    Parse one or more SecondSwype/portal plain-text order blocks into InvoiceRecord objects.
+    Supports blocks starting with 'Order ID ...'.
+    """
+    cleaned = text.replace("\r\n", "\n").strip()
+    if not cleaned:
+        return []
+
+    # Split into separate order blocks wherever a line begins with "Order ID"
+    blocks = re.split(r"(?im)(?=^\s*Order\s*ID\b)", cleaned)
+    records: List[InvoiceRecord] = []
+
+    for blk in blocks:
+        lines = [_strip_md_link(ln) for ln in blk.splitlines()]
+        lines = [ln for ln in lines if ln]
+        if not lines:
+            continue
+
+        order_id = ""
+        txn_id = ""
+        date_raw = ""
+        amount_paid = 0.0
+        payment_code = ""
+        payment_brand = "Card"
+        card_last4 = "••••"
+        masked_acct = ""
+
+        # Collect sections
+        section = "header"
+        cust_lines: List[str] = []
+        seller_lines: List[str] = []
+        order_lines: List[str] = []
+
+        for ln in lines:
+            low = ln.lower()
+            if re.match(r"^customer\s*details", low):
+                section = "customer"
+                rest = re.sub(r"^customer\s*details\s*:?\s*", "", ln, flags=re.I).strip()
+                if rest:
+                    cust_lines.append(rest)
+                continue
+            if re.match(r"^seller\s*info", low):
+                section = "seller"
+                rest = re.sub(r"^seller\s*info\s*:?\s*", "", ln, flags=re.I).strip()
+                if rest:
+                    seller_lines.append(rest)
+                continue
+            if re.match(r"^order\s*details", low):
+                section = "order"
+                rest = re.sub(r"^order\s*details\s*:?\s*", "", ln, flags=re.I).strip()
+                if rest:
+                    order_lines.append(rest)
+                continue
+
+            if section == "header":
+                m_ord = re.match(r"^order\s*id\s*:?\s*(.+)$", ln, flags=re.I)
+                if m_ord:
+                    order_id = m_ord.group(1).strip()
+                    continue
+                m_txn = re.match(r"^transaction\s*id\s*:?\s*(.+)$", ln, flags=re.I)
+                if m_txn:
+                    txn_id = m_txn.group(1).strip()
+                    continue
+                if re.match(r"^\$?\s*\d[\d,]*\.\d{2}$", ln) and amount_paid == 0.0:
+                    amount_paid = _parse_money(ln)
+                    continue
+                if re.match(r"^card\b", low):
+                    card_rest = re.sub(r"^card\s*:?\s*", "", ln, flags=re.I).strip()
+                    digits = re.findall(r"\d+", card_rest)
+                    if digits:
+                        card_last4 = digits[-1][-4:]
+                        masked_acct = f"•••• {card_last4}"
+                    upper_card = card_rest.upper()
+                    if "VISA" in upper_card or re.search(r"\bVI\b", upper_card):
+                        payment_code, payment_brand = "VI", "Visa"
+                    elif "MASTERCARD" in upper_card or re.search(r"\bMC\b", upper_card):
+                        payment_code, payment_brand = "MC", "Mastercard"
+                    elif "AMEX" in upper_card or "AMERICAN EXPRESS" in upper_card:
+                        payment_code, payment_brand = "AX", "American Express"
+                    elif "DISCOVER" in upper_card:
+                        payment_code, payment_brand = "DI", "Discover"
+                    continue
+                if re.search(r"\d{1,2}/\d{1,2}/\d{2,4}", ln) and not date_raw:
+                    date_raw = ln
+                    continue
+            elif section == "customer":
+                cust_lines.append(ln)
+            elif section == "seller":
+                seller_lines.append(ln)
+            elif section == "order":
+                order_lines.append(ln)
+
+        if not order_id and not txn_id and not cust_lines and not seller_lines:
+            continue
+
+        # Parse Customer Details
+        cust_name = cust_lines[0] if cust_lines else "Customer"
+        cust_email = ""
+        cust_tel = ""
+        cust_addr: List[str] = []
+        for ln in cust_lines[1:]:
+            if "@" in ln and not cust_email:
+                cust_email = ln
+            elif _looks_like_phone(ln) and not cust_tel:
+                cust_tel = _format_phone(ln)
+            else:
+                cust_addr.append(ln)
+
+        # Parse Seller Info
+        merchant_name = seller_lines[0] if seller_lines else "Merchant"
+        merchant_email = ""
+        merchant_tel = ""
+        merchant_domain = ""
+        seller_addr_parts: List[str] = []
+        for ln in seller_lines[1:]:
+            if "@" in ln and not merchant_email:
+                merchant_email = ln
+            elif _looks_like_phone(ln) and not merchant_tel:
+                merchant_tel = _format_phone(ln)
+            elif (ln.lower().startswith(("http://", "https://", "www.")) or re.search(r"\.[a-z]{2,}(/|$)", ln.lower())) and " " not in ln.strip():
+                merchant_domain = _clean_domain(ln)
+            else:
+                seller_addr_parts.append(ln)
+        merchant_addr = ", ".join(seller_addr_parts)
+
+        # Parse Order Details
+        qty = 1
+        unit_price = amount_paid
+        prod_parts: List[str] = []
+        for ln in order_lines:
+            m_qty_line = re.match(r"^(\d+)\s*[xX×]\s*(.+?)(?:\s+\$?(\d[\d,]*\.\d{2}))?$", ln)
+            if m_qty_line:
+                qty = max(1, int(m_qty_line.group(1)))
+                desc = m_qty_line.group(2).strip()
+                if desc:
+                    prod_parts.append(desc)
+                if m_qty_line.group(3):
+                    line_val = _parse_money(m_qty_line.group(3))
+                    if amount_paid <= 0:
+                        amount_paid = line_val
+                    unit_price = round(line_val / qty, 2) if qty > 0 else line_val
+            else:
+                m_price_tail = re.match(r"^(.+?)\s+\$?(\d[\d,]*\.\d{2})$", ln)
+                if m_price_tail and amount_paid <= 0:
+                    prod_parts.append(m_price_tail.group(1).strip())
+                    amount_paid = _parse_money(m_price_tail.group(2))
+                    unit_price = round(amount_paid / qty, 2)
+                else:
+                    prod_parts.append(ln)
+
+        if len(prod_parts) >= 2:
+            product = f"{prod_parts[0]} ({' - '.join(prod_parts[1:])})"
+        elif prod_parts:
+            product = prod_parts[0]
+        else:
+            product = "Order Item"
+
+        if unit_price <= 0 and amount_paid > 0:
+            unit_price = round(amount_paid / qty, 2)
+
+        date_fmt, time_fmt = _format_datetime(re.sub(r"\s+[A-Z]{2,4}$", "", date_raw).replace(",", ""))
+        records.append(
+            InvoiceRecord(
+                row_index=len(records) + 1,
+                source_file=source_name,
+                masked_account=masked_acct,
+                card_last4=card_last4,
+                payment_code=payment_code,
+                payment_brand=payment_brand,
+                date_raw=date_raw,
+                date_formatted=date_fmt,
+                time_formatted=time_fmt,
+                transaction_type="Card Order",
+                source_code="",
+                auth_number="",
+                entry_mode="",
+                transaction_id=txn_id,
+                order_id=order_id,
+                merchant_name=merchant_name,
+                dba_name=merchant_name,
+                merchant_address=merchant_addr,
+                merchant_email=merchant_email,
+                merchant_tel=merchant_tel,
+                merchant_domain=merchant_domain,
+                customer_name=cust_name,
+                customer_email=cust_email,
+                customer_tel=cust_tel,
+                customer_address_lines=cust_addr,
+                product=product,
+                quantity=qty,
+                unit_price=unit_price,
+                subtotal=round(qty * unit_price, 2),
+                discount=0.0,
+                adjustment=0.0,
+                amount_paid=amount_paid,
+            )
+        )
+
+    return records
+
